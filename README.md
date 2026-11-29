@@ -28,6 +28,8 @@ El servicio no administra eventos, órdenes, reservas ni cuentas. No contempla r
 | Tokens | JWT HMAC compartido con Users, usando JJWT 0.13.0 |
 | Puerto local | 8081 (configurable con `SERVER_PORT`) |
 
+Los componentes administrados por Spring reciben sus dependencias por constructor, señalado explícitamente con `@Autowired`.
+
 Tickets valida la firma HMAC, el emisor `eventpass-users` y la expiración del JWT. El token debe incluir el id del usuario en `sub`, junto con los claims `email` y `rol`, siguiendo el formato que emite Users.
 
 ## Endpoints
