@@ -329,6 +329,10 @@ docker service scale eventpass-tickets_tickets=2
 
 El stack se elimina con `docker stack rm eventpass-tickets`. El volumen de PostgreSQL queda en el nodo etiquetado. Este despliegue de práctica mantiene una sola base: si se pierde ese nodo, la base no tiene conmutación automática. La alta disponibilidad de datos requeriría PostgreSQL administrado o almacenamiento compartido. Users y Tickets se despliegan como stacks separados, cada uno con su base propia.
 
+En AWS Academy (`us-east-1`), la imagen `eventpass-tickets:<commit>` se publica en un repositorio privado de ECR y se despliega desde el manager junto con Users. El clúster usa dos EC2 Amazon Linux 2023 y una etiqueta `eventpass_db=true` en el nodo con los volúmenes PostgreSQL. La autenticación en ECR se obtiene con AWS CLI y `docker login --password-stdin`; no requiere iniciar sesión en Docker Desktop.
+
+En la prueba multinodo, Tickets alcanzó `2/2` réplicas repartidas entre manager y worker, escaló a `3/3` y volvió a `2/2`. La emisión con un JWT obtenido de Users respondió `201`, y la consulta desde el otro nodo respondió `200` con el ticket creado.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
