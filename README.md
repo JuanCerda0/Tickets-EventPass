@@ -333,6 +333,10 @@ En AWS Academy (`us-east-1`), la imagen `eventpass-tickets:<commit>` se publica 
 
 En la prueba multinodo, Tickets alcanzó `2/2` réplicas repartidas entre manager y worker, escaló a `3/3` y volvió a `2/2`. La emisión con un JWT obtenido de Users respondió `201`, y la consulta desde el otro nodo respondió `200` con el ticket creado.
 
+### Integración continua
+
+`.github/workflows/ci.yml` se activa al publicar `develop`. En un runner Ubuntu 24.04 configura Java 21, ejecuta `./mvnw verify` con las pruebas independientes y construye la imagen Docker. Usa caché Maven, permisos de repositorio de solo lectura y revisiones fijas de las acciones oficiales. Esta primera etapa verifica el código y que GitHub Actions funcione en la cuenta; todavía no publica imágenes en ECR ni despliega en AWS. Esas etapas se incorporarán después de confirmar la ejecución y definir la autenticación compatible con las credenciales rotativas de AWS Academy.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
