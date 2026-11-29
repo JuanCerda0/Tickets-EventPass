@@ -345,6 +345,8 @@ Para ejecutar CI durante el laboratorio, `develop` también se publica en el [fo
 
 `.github/workflows/cd.yml` está preparado para ejecutarse en el fork. Repite `mvnw verify`, construye una imagen etiquetada con el SHA completo del commit y la publica en ECR. Si el manager está encendido, usa Systems Manager Run Command para actualizar `stack.swarm.yaml` y `scripts/deploy-swarm.sh` en `/opt/eventpass/tickets`, desplegar en Swarm y esperar Tickets `2/2` y PostgreSQL `1/1`. El archivo `.env` debe existir previamente en ese directorio del manager; el workflow no lo almacena ni lo envía. El secreto JWT de Tickets debe coincidir con el de Users.
 
+El stack usa `restart_policy: any` para recuperar aplicación y PostgreSQL tras reiniciar una EC2. El CD comprueba también que la imagen solicitada sea la que Swarm conserva y que la actualización no haya terminado en rollback.
+
 En cada sesión de AWS Academy hay que renovar en el fork los secretos de Actions `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`. El workflow puede iniciarse manualmente en `develop`. Para permitir que también se ejecute al publicar `develop`, configura la variable de Actions `CD_ENABLED=true` cuando el laboratorio esté listo. Si el manager está apagado, una ejecución automática publica la imagen y omite el despliegue; una ejecución manual informa el problema. El despliegue cloud y la comprobación HTTP de este flujo se validarán en el siguiente paso.
 
 ## Alcance y decisiones
