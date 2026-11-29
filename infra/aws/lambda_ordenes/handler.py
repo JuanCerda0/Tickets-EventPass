@@ -33,12 +33,13 @@ def parse_message(body):
             ("ordenId", "usuarioId", "eventoId", "cantidad")}
 
 
-def config():
+def config(required=None):
     names = ("ORDENES_BASE_URL", "EVENTOS_BASE_URL", "TICKETS_BASE_URL", "INTERNAL_SERVICE_KEY")
+    required = required or names
     values = {name: os.environ.get(name, "").strip() for name in names}
-    if any(not value for value in values.values()) or len(values["INTERNAL_SERVICE_KEY"]) < 32:
+    if any(not values[name] for name in required) or len(values["INTERNAL_SERVICE_KEY"]) < 32:
         raise ValueError("Falta configuración de endpoints o INTERNAL_SERVICE_KEY válida")
-    if any(not values[name].startswith(("http://", "https://")) for name in names[:3]):
+    if any(values[name] and not values[name].startswith(("http://", "https://")) for name in names[:3]):
         raise ValueError("Los endpoints deben usar HTTP o HTTPS")
     return values
 
@@ -115,6 +116,17 @@ def process(body):
 
 
 def lambda_handler(event, context):
+    if event.get("smokeTickets") is True and not event.get("Records"):
+        values = config(("TICKETS_BASE_URL", "INTERNAL_SERVICE_KEY"))
+        try:
+            call(values["TICKETS_BASE_URL"], "/api/v1/interno/emisiones",
+                 values["INTERNAL_SERVICE_KEY"], "POST", {})
+        except ServiceError as exc:
+            if exc.status == 400:
+                return {"ticketsReachable": True}
+            raise
+        raise ValueError("Tickets aceptó una solicitud inválida")
+
     failures = []
     for record in event.get("Records", []):
         message_id = record["messageId"]
