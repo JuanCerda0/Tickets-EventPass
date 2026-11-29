@@ -353,6 +353,8 @@ La ejecución manual [CD Tickets](https://github.com/git-john-droid/Tickets-Even
 
 Para demostrar CD desde un push, enciende ambos nodos, renueva los secretos AWS del fork y activa `CD_ENABLED` con `gh variable set CD_ENABLED --body true -R git-john-droid/Tickets-EventPass`. Publica `develop` en el remoto `ci`, revisa que el workflow termine con la imagen del commit publicado y desactiva el disparo con `gh variable delete CD_ENABLED -R git-john-droid/Tickets-EventPass` antes de detener el laboratorio.
 
+Esto se probó con el [CI](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46240310381) y [CD](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46240310408) disparados por el push de `cee1507ac99da93a803c71029cbd4ee9909309b6`: ambos pasaron y Swarm ejecutó esa imagen con Tickets `2/2` y PostgreSQL `1/1`. `CD_ENABLED` se eliminó después de la prueba.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
