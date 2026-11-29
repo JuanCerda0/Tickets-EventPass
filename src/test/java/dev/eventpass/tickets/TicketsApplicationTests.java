@@ -1,13 +1,98 @@
 package dev.eventpass.tickets;
 
-import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Date;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:h2:mem:tickets_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+    "spring.datasource.driver-class-name=org.h2.Driver",
+    "spring.datasource.username=sa",
+    "spring.datasource.password=",
+    "spring.jpa.hibernate.ddl-auto=create-drop",
+    "app.jwt.secret-base64=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+})
+@AutoConfigureMockMvc
 class TicketsApplicationTests {
 
-	@Test
-	void contextLoads() {
-	}
+    private static final String CLAVE_PRUEBA = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Test
+    void emiteConsultaYValidaSinLevantarUsersNiOrdenes() throws Exception {
+        String comprador = token(12, "COMPRADOR");
+        String staff = token(21, "STAFF");
+        String solicitud = """
+            {"ordenId":901,"usuarioId":12,"eventoId":45,"cantidad":1}
+            """;
+
+        String respuestaEmision = mockMvc.perform(post("/api/v1/interno/tickets")
+                .header("Authorization", "Bearer " + comprador)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isCreated())
+            .andReturn().getResponse().getContentAsString();
+        String codigo = objectMapper.readTree(respuestaEmision)
+            .path("tickets").path(0).path("codigo").asString();
+
+        String respuestaReintento = mockMvc.perform(post("/interno/tickets")
+                .header("Authorization", "Bearer " + comprador)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertEquals(codigo, objectMapper.readTree(respuestaReintento)
+            .path("tickets").path(0).path("codigo").asString());
+
+        String respuestaConsulta = mockMvc.perform(get("/api/v1/tickets/mis-tickets")
+                .queryParam("usuarioId", "12")
+                .header("Authorization", "Bearer " + comprador))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertEquals(codigo, objectMapper.readTree(respuestaConsulta).path(0).path("codigo").asString());
+
+        mockMvc.perform(post("/api/v1/tickets/{codigo}/validaciones", codigo)
+                .header("Authorization", "Bearer " + staff))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tickets/{codigo}/validaciones", codigo)
+                .header("Authorization", "Bearer " + staff))
+            .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/tickets/mis-tickets")
+                .queryParam("usuarioId", "12"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    private String token(long usuarioId, String rol) {
+        Instant ahora = Instant.now();
+        return Jwts.builder()
+            .issuer("eventpass-users")
+            .subject(Long.toString(usuarioId))
+            .claim("email", "test@example.com")
+            .claim("rol", rol)
+            .issuedAt(Date.from(ahora))
+            .expiration(Date.from(ahora.plusSeconds(3600)))
+            .signWith(Keys.hmacShaKeyFor(Base64.getDecoder().decode(CLAVE_PRUEBA)))
+            .compact();
+    }
 }
