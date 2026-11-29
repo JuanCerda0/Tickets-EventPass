@@ -1,0 +1,24 @@
+services:
+  tickets:
+    build:
+      context: .
+      args:
+        VCS_REF: "${VCS_REF:-local}"
+    image: eventpass-tickets:local
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://postgres:5432/eventpass_tickets
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
