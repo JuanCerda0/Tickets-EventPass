@@ -1,0 +1,88 @@
+name: CD Tickets
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tickets-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'git-john-droid/Tickets-EventPass' && (github.event_name == 'workflow_dispatch' || vars.CD_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - name: Obtener código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verificar credenciales temporales del laboratorio
+        run: |
+          test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_SESSION_TOKEN" || {
+            echo 'Faltan secretos AWS temporales del laboratorio' >&2
+            exit 1
+          }
+          aws sts get-caller-identity --query Account --output text >/dev/null
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Compilar y probar
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+
+      - name: Construir y publicar imagen inmutable en ECR
+        id: image
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          registry="${account}.dkr.ecr.us-east-1.amazonaws.com"
+          image="${registry}/eventpass-tickets:${GITHUB_SHA}"
+          aws ecr describe-repositories --repository-names eventpass-tickets >/dev/null
+          docker build --build-arg "VCS_REF=${GITHUB_SHA}" --tag "$image" .
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          if aws ecr describe-images --repository-name eventpass-tickets --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo 'La imagen de este commit ya existe en ECR'
+          else
+            docker push "$image"
+          fi
+          echo "uri=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Comprobar disponibilidad del manager
+        id: manager
+        run: |
+          state=$(aws ec2 describe-instances --instance-ids i-045eedc6284531cab --query 'Reservations[0].Instances[0].State.Name' --output text)
+          if [ "$state" = running ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "El manager está $state; enciéndelo antes del despliegue manual" >&2
+            exit 1
+          else
+            echo "Manager $state: imagen publicada; despliegue omitido" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Desplegar en Swarm mediante Systems Manager
+        if: steps.manager.outputs.ready == 'true'
+        run: python3 scripts/deploy-aws-ssm.py --stack eventpass-tickets --image '${{ steps.image.outputs.uri }}'
+
+      - name: Registrar resultado
+        if: steps.manager.outputs.ready == 'true'
+        run: |
+          echo "Tickets desplegado: ${{ steps.image.outputs.uri }}" >> "$GITHUB_STEP_SUMMARY"
