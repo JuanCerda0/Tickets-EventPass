@@ -351,6 +351,8 @@ En cada sesión de AWS Academy hay que renovar en el fork los secretos de Action
 
 La ejecución manual [CD Tickets](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46221739952) completó Maven, ECR, SSM y Swarm con la imagen `724fa457ba8a5ce500a0601d9ba0bd39cd9607dd`. Tickets quedó `2/2` y PostgreSQL `1/1`. Junto con Users se probó registro `201`, login `200`, emisión `201` y consulta `200` desde nodos distintos. Las EC2 se detuvieron tras la prueba. El disparo automático por push sigue desactivado mientras el laboratorio está apagado.
 
+Para demostrar CD desde un push, enciende ambos nodos, renueva los secretos AWS del fork y activa `CD_ENABLED` con `gh variable set CD_ENABLED --body true -R git-john-droid/Tickets-EventPass`. Publica `develop` en el remoto `ci`, revisa que el workflow termine con la imagen del commit publicado y desactiva el disparo con `gh variable delete CD_ENABLED -R git-john-droid/Tickets-EventPass` antes de detener el laboratorio.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
