@@ -38,13 +38,15 @@ Todas las rutas están bajo `http://localhost:8081` durante el desarrollo local.
 
 | Método | Ruta | Autenticación | Descripción |
 |---|---|---|---|
-| `POST` | `/interno/tickets` | Bearer JWT de `COMPRADOR` | Emite tickets para una orden cuya reserva ya confirmó Events. Orders debe reenviar el JWT del comprador. |
-| `GET` | `/tickets/mis-tickets?usuarioId={usuarioId}` | Bearer JWT de `COMPRADOR` | Lista los tickets del usuario autenticado. El parámetro debe coincidir con `sub`. |
-| `POST` | `/tickets/{codigo}/validaciones` | Bearer JWT de `STAFF` | Marca como utilizado un código emitido. No requiere cuerpo. |
+| `POST` | `/api/v1/interno/tickets` | Bearer JWT de `COMPRADOR` | Emite tickets para una orden cuya reserva ya confirmó Events. Orders debe reenviar el JWT del comprador. |
+| `GET` | `/api/v1/tickets/mis-tickets?usuarioId={usuarioId}` | Bearer JWT de `COMPRADOR` | Lista los tickets del usuario autenticado. El parámetro debe coincidir con `sub`. |
+| `POST` | `/api/v1/tickets/{codigo}/validaciones` | Bearer JWT de `STAFF` | Marca como utilizado un código emitido. No requiere cuerpo. |
+
+`POST /interno/tickets` permanece disponible temporalmente para Órdenes con las mismas reglas de autenticación y el mismo comportamiento que `/api/v1/interno/tickets`. Se retirará después de actualizar el cliente de Órdenes.
 
 ### Emitir tickets
 
-`POST /interno/tickets`
+`POST /api/v1/interno/tickets`
 
 Headers: `Authorization: Bearer <JWT del comprador>` y `Content-Type: application/json`.
 
@@ -75,7 +77,7 @@ Cada identificador debe ser positivo y `cantidad` mayor que cero. El `usuarioId`
 
 ### Consultar tickets del comprador
 
-`GET /tickets/mis-tickets?usuarioId=12`
+`GET /api/v1/tickets/mis-tickets?usuarioId=12`
 
 Requiere JWT de `COMPRADOR`; `usuarioId` debe coincidir con el `sub`. Responde `200 OK` con los tickets del comprador ordenados del más reciente al más antiguo. Si no tiene tickets, devuelve una lista vacía `[]`.
 
@@ -160,13 +162,13 @@ sequenceDiagram
     Comprador->>Orders: Solicita compra con su JWT
     Orders->>Events: Solicita reservar aforo para la orden
     Events-->>Orders: Reserva confirmada
-    Orders->>Tickets: POST /interno/tickets + JWT del comprador
+    Orders->>Tickets: POST /interno/tickets + JWT del comprador (ruta temporal)
     Tickets->>Tickets: Valida JWT y usuarioId
     Tickets->>DB: Guarda un ticket por unidad
     DB-->>Tickets: Tickets persistidos
     Tickets-->>Orders: 201 + ordenId y códigos
     Orders-->>Comprador: Orden emitida y tickets
-    Comprador->>Tickets: GET /tickets/mis-tickets + JWT
+    Comprador->>Tickets: GET /api/v1/tickets/mis-tickets + JWT
     Tickets->>DB: Busca tickets del sub autenticado
     DB-->>Tickets: Tickets propios
     Tickets-->>Comprador: 200 + lista de tickets
@@ -181,7 +183,7 @@ sequenceDiagram
     actor Staff as STAFF de puerta
     participant Tickets
     participant DB as PostgreSQL de Tickets
-    Staff->>Tickets: POST /tickets/{codigo}/validaciones + JWT
+    Staff->>Tickets: POST /api/v1/tickets/{codigo}/validaciones + JWT
     Tickets->>Tickets: Valida firma, emisor, expiración y rol STAFF
     Tickets->>DB: Bloquea y consulta el ticket
     alt Ticket en estado EMITIDO
@@ -265,11 +267,11 @@ La API queda disponible en `http://localhost:8081` (o en el puerto configurado e
 ### 4. Probar con Postman
 
 1. Inicia Users y Tickets.
-2. Inicia sesión en Users con una cuenta `COMPRADOR` mediante `POST http://localhost:8080/auth/login` y conserva el `token` y `usuario.id` de la respuesta.
-3. Envía `POST http://localhost:8081/interno/tickets` con ese JWT como Bearer y con `usuarioId` igual a `usuario.id`. Usa un `ordenId` nuevo y una cantidad positiva.
+2. Inicia sesión en Users con una cuenta `COMPRADOR` mediante `POST http://localhost:8080/api/v1/auth/login` y conserva el `token` y `usuario.id` de la respuesta.
+3. Envía `POST http://localhost:8081/api/v1/interno/tickets` con ese JWT como Bearer y con `usuarioId` igual a `usuario.id`. Usa un `ordenId` nuevo y una cantidad positiva.
 4. Repite la solicitud con los mismos valores; espera `200` y los mismos tickets. Cambia la cantidad para esa orden y espera `409`.
-5. Consulta `GET http://localhost:8081/tickets/mis-tickets?usuarioId={usuario.id}`. Prueba otro ID y confirma `403`.
-6. Inicia sesión con una cuenta `STAFF` y valida un código mediante `POST http://localhost:8081/tickets/{codigo}/validaciones`. Repite la llamada y confirma `409`.
+5. Consulta `GET http://localhost:8081/api/v1/tickets/mis-tickets?usuarioId={usuario.id}`. Prueba otro ID y confirma `403`.
+6. Inicia sesión con una cuenta `STAFF` y valida un código mediante `POST http://localhost:8081/api/v1/tickets/{codigo}/validaciones`. Repite la llamada y confirma `409`.
 7. Prueba una ruta protegida sin token (`401`) y una operación con rol incorrecto (`403`).
 
 ## Alcance y decisiones
