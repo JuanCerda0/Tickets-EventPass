@@ -278,6 +278,25 @@ La API queda disponible en `http://localhost:8081` (o en el puerto configurado e
 
 Desde la raíz del repositorio, ejecuta `.\mvnw.cmd test`. La prueba inicia Tickets con una base H2 en memoria y genera JWT exclusivamente de prueba. Comprueba emisión, reintento idempotente por la ruta temporal, consulta, validación por STAFF y acceso sin token. No requiere levantar PostgreSQL, Users, Órdenes ni Eventos. Para verificar PostgreSQL real y el flujo entre servicios, usa el Compose y Postman descritos arriba.
 
+### Ejecutar Tickets y PostgreSQL en contenedores
+
+Con Docker Desktop activo y `.env` configurado como en el paso 1, desde la raíz del repositorio:
+
+```powershell
+docker compose -f compose.postgres.yaml -f compose.app.yaml up -d --build
+docker compose -f compose.postgres.yaml -f compose.app.yaml ps
+```
+
+La API queda en `http://localhost:8081`. `compose.app.yaml` se combina con `compose.postgres.yaml`: el primero añade Tickets y el segundo mantiene la base propia. Dentro de la red de Compose se usa `postgres:5432`, aunque desde el host la base sigue en `127.0.0.1:5434`. La URL JDBC del `.env` sirve para ejecutar Java en el host; el Compose la reemplaza solo dentro del contenedor. El secreto JWT del `.env` debe coincidir con el de Users para probar el flujo entre ambos.
+
+Para detener ambos servicios sin borrar el volumen de PostgreSQL:
+
+```powershell
+docker compose -f compose.postgres.yaml -f compose.app.yaml down
+```
+
+El Dockerfile compila con JDK 21 y ejecuta con JRE 21 Alpine; separa las capas de dependencias y aplicación para aprovechar la caché. La imagen corre con UID 10001, sin permisos de root. Compose añade filesystem de solo lectura, `/tmp` temporal y elimina capacidades Linux. `.dockerignore` excluye `.env`, tests, resultados de compilación y metadatos locales del contexto de build. Las variables se cargan en el contenedor al iniciarlo; no se incorporan a la imagen. Para esta práctica se puede conservar la contraseña simple del ejemplo en un `.env` local, sin subir ese archivo a Git. El secreto JWT compartido debe seguir teniendo al menos 256 bits.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
