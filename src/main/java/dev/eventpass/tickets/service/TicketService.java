@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ public class TicketService {
     private final TicketRepository ticketRepository;
     private final CodigoTicketService codigoTicketService;
 
+    @Autowired
     public TicketService(TicketRepository ticketRepository, CodigoTicketService codigoTicketService) {
         this.ticketRepository = ticketRepository;
         this.codigoTicketService = codigoTicketService;

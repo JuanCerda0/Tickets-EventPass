@@ -4,6 +4,7 @@ import java.util.Base64;
 
 import javax.crypto.SecretKey;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +20,7 @@ public class JwtTokenService {
     private final SecretKey claveFirma;
     private final String emisor;
 
+    @Autowired
     public JwtTokenService(
         @Value("${app.jwt.secret-base64}") String claveBase64,
         @Value("${app.jwt.issuer}") String emisor
