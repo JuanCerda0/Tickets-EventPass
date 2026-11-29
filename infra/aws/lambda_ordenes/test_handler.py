@@ -79,6 +79,14 @@ class HandlerTests(unittest.TestCase):
                              {"batchItemFailures": []})
         self.assertEqual(call.call_count, 1)
 
+    def test_smoke_tickets_exige_autenticacion_y_validacion(self):
+        with patch.object(handler, "call", side_effect=handler.ServiceError(400, "Bad Request")) as call:
+            self.assertEqual(handler.lambda_handler({"smokeTickets": True}, None),
+                             {"ticketsReachable": True})
+        self.assertEqual(call.call_args.args[0:2],
+                         ("http://tickets", "/api/v1/interno/emisiones"))
+        self.assertEqual(call.call_args.args[3:], ("POST", {}))
+
 
 if __name__ == "__main__":
     unittest.main()

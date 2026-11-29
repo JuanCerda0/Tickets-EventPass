@@ -49,6 +49,8 @@ La ruta `/api/v1/interno/emisiones` no acepta el JWT del comprador como credenci
 
 La Lambda de `infra/aws/lambda_ordenes` verifica la orden guardada, reserva aforo en Eventos, pide la emisión a Tickets y actualiza el estado de Órdenes. Su disparador SQS permanece deshabilitado hasta que los otros servicios implementen los contratos detallados en [infra/aws/README.md](infra/aws/README.md). El CI ejecuta sus pruebas independientes además de Maven y Docker.
 
+La conexión privada Lambda → Tickets ya se probó en AWS: la función alcanza `/api/v1/interno/emisiones` con la clave de servicio configurada fuera de Git. La prueba envía un cuerpo inválido y no crea registros. La configuración reproducible y las pruebas están en [infra/aws/README.md](infra/aws/README.md).
+
 ### Emitir tickets
 
 `POST /api/v1/interno/tickets`

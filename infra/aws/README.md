@@ -70,3 +70,16 @@ Para habilitarlo después de desplegar Órdenes, Eventos y Tickets, define `ORDE
 Mientras faltan los endpoints de Órdenes, el despliegue de los otros servicios y la clave compartida, el disparador permanece apagado. Una invocación con un mensaje válido sin esa configuración devuelve el identificador en `batchItemFailures`, para que SQS no lo confirme como procesado.
 
 En AWS Academy `058264497385` se comprobó que la función quedó `Active` en la VPC del manager, con runtime Python 3.12, timeout de 20 s y mapping SQS `Disabled`. Una invocación directa con lote vacío respondió `200` y `{"batchItemFailures":[]}`. No se consumieron mensajes de la cola.
+
+## Conexión privada Lambda → Tickets
+
+Con manager y worker encendidos, añade `INTERNAL_SERVICE_KEY` de 32 o más caracteres al `.env` local de Tickets, fuera de Git, y ejecuta:
+
+```sh
+python infra/aws/configure_tickets_lambda.py
+python infra/aws/smoke_tickets.py
+```
+
+El primer script sincroniza la clave con `/opt/eventpass/tickets/.env` del manager y con las variables de Lambda, configura `TICKETS_BASE_URL` con la IP privada actual del manager y permite TCP 8081 desde el mismo grupo de seguridad. Conserva las otras variables de Lambda y no habilita SQS. El segundo script espera `401` sin clave y `400` con clave y cuerpo inválido, por lo que no crea tickets. Después de actualizar la imagen de Tickets en Swarm, se puede invocar Lambda directamente con `{"smokeTickets":true}`: devuelve `{"ticketsReachable":true}` solo si alcanza la ruta autenticada y Tickets rechaza el cuerpo inválido.
+
+El 29-11-2026 el [CD manual del fork](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46248735157) publicó la imagen `f3c66c7` en ECR y actualizó Tickets en Swarm. El smoke del manager devolvió `401`/`400`; la invocación directa de Lambda devolvió HTTP `200` y `ticketsReachable: true`. La clave usada en el laboratorio es sencilla y queda únicamente en los entornos, no en el repositorio. El mapping SQS continúa deshabilitado hasta integrar Órdenes y Eventos.
