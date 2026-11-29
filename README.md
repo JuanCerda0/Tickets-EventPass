@@ -335,11 +335,17 @@ En la prueba multinodo, Tickets alcanzó `2/2` réplicas repartidas entre manage
 
 ### Integración continua
 
-`.github/workflows/ci.yml` se activa al publicar `develop`. En un runner Ubuntu 24.04 configura Java 21, ejecuta `./mvnw verify` con las pruebas independientes y construye la imagen Docker. Usa caché Maven, permisos de repositorio de solo lectura y revisiones fijas de las acciones oficiales. Esta primera etapa verifica el código y que GitHub Actions funcione en la cuenta; todavía no publica imágenes en ECR ni despliega en AWS. Esas etapas se incorporarán después de confirmar la ejecución y definir la autenticación compatible con las credenciales rotativas de AWS Academy.
+`.github/workflows/ci.yml` se activa al publicar `develop`. En un runner Ubuntu 24.04 configura Java 21, ejecuta `./mvnw verify` con las pruebas independientes y construye la imagen Docker. Usa caché Maven, permisos de repositorio de solo lectura y revisiones fijas de las acciones oficiales.
 
 También puede iniciarse manualmente desde la pestaña Actions del fork, seleccionando `CI Tickets` y la rama `develop`.
 
 Para ejecutar CI durante el laboratorio, `develop` también se publica en el [fork de git-john-droid](https://github.com/git-john-droid/Tickets-EventPass), configurado localmente como remoto `ci`. `origin` sigue siendo el repositorio de entrega; las ramas feature permanecen locales.
+
+### Despliegue continuo (CD)
+
+`.github/workflows/cd.yml` está preparado para ejecutarse en el fork. Repite `mvnw verify`, construye una imagen etiquetada con el SHA completo del commit y la publica en ECR. Si el manager está encendido, usa Systems Manager Run Command para actualizar `stack.swarm.yaml` y `scripts/deploy-swarm.sh` en `/opt/eventpass/tickets`, desplegar en Swarm y esperar Tickets `2/2` y PostgreSQL `1/1`. El archivo `.env` debe existir previamente en ese directorio del manager; el workflow no lo almacena ni lo envía. El secreto JWT de Tickets debe coincidir con el de Users.
+
+En cada sesión de AWS Academy hay que renovar en el fork los secretos de Actions `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`. El workflow puede iniciarse manualmente en `develop`. Para permitir que también se ejecute al publicar `develop`, configura la variable de Actions `CD_ENABLED=true` cuando el laboratorio esté listo. Si el manager está apagado, una ejecución automática publica la imagen y omite el despliegue; una ejecución manual informa el problema. El despliegue cloud y la comprobación HTTP de este flujo se validarán en el siguiente paso.
 
 ## Alcance y decisiones
 
