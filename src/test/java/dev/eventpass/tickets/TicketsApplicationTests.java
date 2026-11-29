@@ -26,7 +26,8 @@ import tools.jackson.databind.ObjectMapper;
     "spring.datasource.username=sa",
     "spring.datasource.password=",
     "spring.jpa.hibernate.ddl-auto=create-drop",
-    "app.jwt.secret-base64=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+    "app.jwt.secret-base64=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+    "app.internal.service-key=eventpass-service-test-key-32-chars"
 })
 @AutoConfigureMockMvc
 class TicketsApplicationTests {
@@ -80,6 +81,48 @@ class TicketsApplicationTests {
             .andExpect(status().isConflict());
         mockMvc.perform(get("/api/v1/tickets/mis-tickets")
                 .queryParam("usuarioId", "12"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void emisionDeServicioExigeClaveYConservaIdempotencia() throws Exception {
+        String solicitud = """
+            {"ordenId":902,"usuarioId":12,"eventoId":45,"cantidad":1}
+            """;
+
+        mockMvc.perform(post("/api/v1/interno/emisiones")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/interno/emisiones")
+                .header("X-EventPass-Service-Key", "clave-incorrecta")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/interno/emisiones")
+                .header("Authorization", "Bearer " + token(12, "COMPRADOR"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isUnauthorized());
+
+        String primeraRespuesta = mockMvc.perform(post("/api/v1/interno/emisiones")
+                .header("X-EventPass-Service-Key", "eventpass-service-test-key-32-chars")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isCreated())
+            .andReturn().getResponse().getContentAsString();
+        String reintento = mockMvc.perform(post("/api/v1/interno/emisiones")
+                .header("X-EventPass-Service-Key", "eventpass-service-test-key-32-chars")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertEquals(primeraRespuesta, reintento);
+
+        mockMvc.perform(post("/api/v1/interno/tickets")
+                .header("X-EventPass-Service-Key", "eventpass-service-test-key-32-chars")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(solicitud))
             .andExpect(status().isUnauthorized());
     }
 

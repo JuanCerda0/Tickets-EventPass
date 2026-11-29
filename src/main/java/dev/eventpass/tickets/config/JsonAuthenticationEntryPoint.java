@@ -32,7 +32,10 @@ public class JsonAuthenticationEntryPoint implements AuthenticationEntryPoint {
     ) throws IOException, ServletException {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        String mensaje = (request.getContextPath() + "/api/v1/interno/emisiones").equals(request.getRequestURI())
+            ? "Se requiere una credencial de servicio válida"
+            : "Se requiere un token Bearer válido";
         objectMapper.writeValue(response.getWriter(),
-            new ApiError("NO_AUTENTICADO", "Se requiere un token Bearer válido"));
+            new ApiError("NO_AUTENTICADO", mensaje));
     }
 }

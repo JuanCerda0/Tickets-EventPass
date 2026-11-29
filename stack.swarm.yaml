@@ -33,6 +33,7 @@ services:
       DB_PASSWORD: "${DB_PASSWORD:?Define DB_PASSWORD en .env}"
       JWT_SECRET_BASE64: "${JWT_SECRET_BASE64:?Define JWT_SECRET_BASE64 en .env}"
       JWT_ISSUER: "${JWT_ISSUER:-eventpass-users}"
+      INTERNAL_SERVICE_KEY: "${INTERNAL_SERVICE_KEY:-}"
     ports:
       - target: 8081
         published: 8081

@@ -39,7 +39,15 @@ public class TicketService {
         if (!Objects.equals(request.usuarioId(), usuario.id())) {
             throw new UsuarioNoCoincideException();
         }
+        return emitirValidado(request);
+    }
 
+    @Transactional
+    public ResultadoEmision emitirDesdeServicio(EmitirTicketsRequest request) {
+        return emitirValidado(request);
+    }
+
+    private ResultadoEmision emitirValidado(EmitirTicketsRequest request) {
         List<Ticket> existentes = ticketRepository.findAllByOrdenIdOrderByNumeroEnOrdenAsc(request.ordenId());
         if (!existentes.isEmpty()) {
             if (!coincidenConSolicitud(existentes, request)) {
