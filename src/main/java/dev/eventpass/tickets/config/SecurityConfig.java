@@ -38,9 +38,10 @@ public class SecurityConfig {
             .httpBasic(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(authorize -> authorize
-                .requestMatchers(HttpMethod.POST, "/interno/tickets").hasRole("COMPRADOR")
-                .requestMatchers(HttpMethod.GET, "/tickets/mis-tickets").hasRole("COMPRADOR")
-                .requestMatchers(HttpMethod.POST, "/tickets/*/validaciones").hasRole("STAFF")
+                .requestMatchers(HttpMethod.POST, "/api/v1/interno/tickets", "/interno/tickets")
+                    .hasRole("COMPRADOR")
+                .requestMatchers(HttpMethod.GET, "/api/v1/tickets/mis-tickets").hasRole("COMPRADOR")
+                .requestMatchers(HttpMethod.POST, "/api/v1/tickets/*/validaciones").hasRole("STAFF")
                 .anyRequest().denyAll()
             )
             .exceptionHandling(exceptions -> exceptions

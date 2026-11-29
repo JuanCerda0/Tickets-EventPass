@@ -19,7 +19,7 @@ import dev.eventpass.tickets.service.TicketService;
 import jakarta.validation.constraints.Positive;
 
 @RestController
-@RequestMapping("/tickets")
+@RequestMapping("/api/v1/tickets")
 public class TicketController {
 
     private final TicketService ticketService;
