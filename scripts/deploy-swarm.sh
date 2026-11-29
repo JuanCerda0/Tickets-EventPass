@@ -10,6 +10,7 @@ fi
 
 # Carga valores simples de KEY=VALUE sin ejecutar el contenido del .env.
 while IFS='=' read -r key value || [ -n "$key" ]; do
+  key=$(printf '%s' "$key" | tr -d '\r')
   case "$key" in
     ''|'#'*) continue ;;
   esac
