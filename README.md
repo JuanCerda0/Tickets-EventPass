@@ -2,7 +2,7 @@
 
 Tickets administra los códigos de acceso emitidos para las compras de EventPass. Recibe una solicitud de emisión de Orders después de que Events confirma la reserva, permite que cada comprador consulte sus propios tickets y permite que STAFF valide cada código una sola vez.
 
-Este repositorio contiene únicamente el microservicio Tickets. Se comunica por HTTP/REST y JSON, mantiene su propia base de datos PostgreSQL y no consulta las bases de datos de Users, Events u Orders. La implementación descrita corresponde al flujo local acordado; API Gateway, SQS, Lambda y otros componentes AWS quedan fuera de este alcance.
+Este repositorio contiene el microservicio Tickets y el script de provisión de SQS para el flujo asíncrono de EventPass. Tickets se comunica por HTTP/REST y JSON, mantiene su propia base de datos PostgreSQL y no consulta las bases de datos de Users, Events u Orders. La integración con Lambda, Órdenes y API Gateway sigue pendiente.
 
 ## Qué hace
 
@@ -39,10 +39,13 @@ Todas las rutas están bajo `http://localhost:8081` durante el desarrollo local.
 | Método | Ruta | Autenticación | Descripción |
 |---|---|---|---|
 | `POST` | `/api/v1/interno/tickets` | Bearer JWT de `COMPRADOR` | Emite tickets para una orden cuya reserva ya confirmó Events. Orders debe reenviar el JWT del comprador. |
+| `POST` | `/api/v1/interno/emisiones` | `X-EventPass-Service-Key` | Permite a Lambda solicitar la emisión después de reservar aforo en Eventos. |
 | `GET` | `/api/v1/tickets/mis-tickets?usuarioId={usuarioId}` | Bearer JWT de `COMPRADOR` | Lista los tickets del usuario autenticado. El parámetro debe coincidir con `sub`. |
 | `POST` | `/api/v1/tickets/{codigo}/validaciones` | Bearer JWT de `STAFF` | Marca como utilizado un código emitido. No requiere cuerpo. |
 
 `POST /interno/tickets` permanece disponible temporalmente para Órdenes con las mismas reglas de autenticación y el mismo comportamiento que `/api/v1/interno/tickets`. Se retirará después de actualizar el cliente de Órdenes.
+
+La ruta `/api/v1/interno/emisiones` no acepta el JWT del comprador como credencial de servicio. Configura `INTERNAL_SERVICE_KEY` con al menos 32 caracteres para habilitarla; si está vacía, responde `401`. Una clave incorrecta también responde `401`. No guardes la clave en el repositorio ni en los mensajes SQS. La emisión mantiene la idempotencia por `ordenId`: primera llamada `201`, reintento idéntico `200`. El contrato del mensaje y la provisión de colas están en [infra/aws/README.md](infra/aws/README.md).
 
 ### Emitir tickets
 
@@ -361,7 +364,7 @@ Esto se probó con el [CI](https://github.com/git-john-droid/Tickets-EventPass/a
 - Para mantener la integración acordada sin una credencial adicional de servicio, Orders reenvía el JWT de `COMPRADOR`. Tickets valida el usuario y su rol, pero el token no demuestra que la llamada provenga exclusivamente de Orders; un comprador con JWT válido puede invocar la ruta interna directamente.
 - Los reintentos posteriores a una emisión completada son idempotentes. Dos solicitudes simultáneas para una misma orden todavía pueden competir antes de persistir; el esquema evita duplicar la numeración del ticket, pero este caso concurrente requerirá tratamiento adicional.
 - No hay flujo de reembolso o cancelación en el contrato actual. Tickets no libera aforo y no borra tickets; esa coordinación correspondería a Orders y Events si el alcance cambiara.
-- La comunicación local es REST/JSON síncrona. La implementación cloud con API Gateway, cola y función serverless sigue pendiente y es parte de la rúbrica.
+- La comunicación actual entre los cuatro microservicios sigue siendo REST/JSON síncrona. Las colas SQS ya están provisionadas, pero aún faltan el productor de Órdenes, la función consumidora Lambda, API Gateway y la prueba asíncrona de extremo a extremo.
 
 ## Información del proyecto
 
