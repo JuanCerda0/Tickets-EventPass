@@ -17,7 +17,7 @@ import dev.eventpass.tickets.service.TicketService;
 import jakarta.validation.Valid;
 
 @RestController
-@RequestMapping("/interno/tickets")
+@RequestMapping({"/api/v1/interno/tickets", "/interno/tickets"})
 public class TicketInternoController {
 
     private final TicketService ticketService;
