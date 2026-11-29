@@ -62,7 +62,16 @@ sh scripts/deploy-swarm.sh {args.image}
 for attempt in $(seq 1 60); do
   app=$(docker service ls --filter name={args.stack}_{service} --format '{{{{.Replicas}}}}')
   db=$(docker service ls --filter name={args.stack}_postgres --format '{{{{.Replicas}}}}')
-  if [ "$app" = '2/2' ] && [ "$db" = '1/1' ]; then
+  current=$(docker service inspect --format '{{{{.Spec.TaskTemplate.ContainerSpec.Image}}}}' {args.stack}_{service})
+  update=$(docker service inspect --format '{{{{if .UpdateStatus}}}}{{{{.UpdateStatus.State}}}}{{{{end}}}}' {args.stack}_{service})
+  case "$current" in
+    '{args.image}'|'{args.image}'@*) ;;
+    *) echo "Swarm conserva otra imagen: $current" >&2; exit 1 ;;
+  esac
+  case "$update" in
+    rollback*|paused) echo "Actualización de Swarm falló: $update" >&2; exit 1 ;;
+  esac
+  if [ "$app" = '2/2' ] && [ "$db" = '1/1' ] && [ "$update" != 'updating' ]; then
     echo '{args.stack}: aplicación 2/2, PostgreSQL 1/1, imagen {args.image}'
     exit 0
   fi
@@ -70,6 +79,7 @@ for attempt in $(seq 1 60); do
 done
 echo 'Las réplicas no alcanzaron el estado esperado' >&2
 docker stack services {args.stack} >&2
+docker service ps {args.stack}_{service} >&2
 exit 1
 """
     sent = aws(
