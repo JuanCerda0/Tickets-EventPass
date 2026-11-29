@@ -297,6 +297,38 @@ docker compose -f compose.postgres.yaml -f compose.app.yaml down
 
 El Dockerfile compila con JDK 21 y ejecuta con JRE 21 Alpine; separa las capas de dependencias y aplicación para aprovechar la caché. La imagen corre con UID 10001, sin permisos de root. Compose añade filesystem de solo lectura, `/tmp` temporal y elimina capacidades Linux. `.dockerignore` excluye `.env`, tests, resultados de compilación y metadatos locales del contexto de build. Las variables se cargan en el contenedor al iniciarlo; no se incorporan a la imagen. Para esta práctica se puede conservar la contraseña simple del ejemplo en un `.env` local, sin subir ese archivo a Git. El secreto JWT compartido debe seguir teniendo al menos 256 bits.
 
+### Desplegar Tickets con Docker Swarm
+
+`stack.swarm.yaml` es distinto del Compose local: usa una imagen ya construida, una red overlay y dos réplicas de Tickets. PostgreSQL tiene una réplica y un volumen local fijado al nodo con la etiqueta `eventpass_db=true`; no se publica su puerto. El archivo local `compose.postgres.yaml` se conserva para desarrollar sin Swarm.
+
+En el primer nodo manager Linux, con Docker Engine instalado, inicia el clúster usando su IP privada:
+
+```sh
+sh scripts/init-swarm.sh <IP_PRIVADA_MANAGER>
+```
+
+Inicia el clúster una sola vez para ambos repositorios. Si ya lo hiciste desde Users, no repitas este comando. Para añadir un worker, obtén el comando en el manager con `docker swarm join-token worker` y ejecútalo en el worker. Para añadir otro manager, usa `docker swarm join-token manager`; conserva la etiqueta `eventpass_db=true` solo en el nodo que posee los volúmenes de PostgreSQL. No guardes ni compartas los tokens de unión. Los puertos `2377/tcp`, `7946/tcp+udp` y `4789/udp` deben permitir tráfico entre nodos dentro de la red privada; `8081/tcp` permite probar la API desde el origen autorizado.
+
+En el manager, desde este repositorio y con `.env` local configurado, despliega una imagen disponible en todos los nodos:
+
+```sh
+sh scripts/deploy-swarm.sh <URI_IMAGEN_TICKETS>
+docker stack services eventpass-tickets
+docker service ps eventpass-tickets_tickets
+```
+
+El URI puede apuntar a un registro privado como Amazon ECR. Antes de desplegar, inicia sesión en ese registro con Docker CLI; esto no requiere una sesión de Docker Hub en Docker Desktop. En un Swarm de un solo nodo donde ya existe `eventpass-tickets:local`, puedes omitir el URI y ejecutar `sh scripts/deploy-swarm.sh` para probar sin publicar la imagen. El script carga `.env` en su propio proceso y no lo incorpora a la imagen. No ejecutes `docker stack config` en una terminal compartida: expande las variables configuradas. `JWT_SECRET_BASE64` debe coincidir con el de Users.
+
+Para demostrar escalado y comprobar que la API responde:
+
+```sh
+docker service scale eventpass-tickets_tickets=3
+docker stack services eventpass-tickets
+docker service scale eventpass-tickets_tickets=2
+```
+
+El stack se elimina con `docker stack rm eventpass-tickets`. El volumen de PostgreSQL queda en el nodo etiquetado. Este despliegue de práctica mantiene una sola base: si se pierde ese nodo, la base no tiene conmutación automática. La alta disponibilidad de datos requeriría PostgreSQL administrado o almacenamiento compartido. Users y Tickets se despliegan como stacks separados, cada uno con su base propia.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
