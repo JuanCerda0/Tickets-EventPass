@@ -35,6 +35,9 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -ntp verify
 
+      - name: Probar Lambda SQS sin AWS
+        run: python3 -m unittest discover -s infra/aws/lambda_ordenes -p 'test_*.py'
+
       - name: Construir imagen Docker
         run: docker build --build-arg "VCS_REF=${GITHUB_SHA}" --tag eventpass-tickets:ci .
 

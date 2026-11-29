@@ -48,3 +48,8 @@ build/
 ### OS generated files ###
 .DS_Store
 Thumbs.db
+
+### Python Lambda ###
+__pycache__/
+*.pyc
+infra/aws/lambda_ordenes/.deploy.zip

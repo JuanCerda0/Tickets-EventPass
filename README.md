@@ -2,7 +2,7 @@
 
 Tickets administra los códigos de acceso emitidos para las compras de EventPass. Recibe una solicitud de emisión de Orders después de que Events confirma la reserva, permite que cada comprador consulte sus propios tickets y permite que STAFF valide cada código una sola vez.
 
-Este repositorio contiene el microservicio Tickets y el script de provisión de SQS para el flujo asíncrono de EventPass. Tickets se comunica por HTTP/REST y JSON, mantiene su propia base de datos PostgreSQL y no consulta las bases de datos de Users, Events u Orders. La integración con Lambda, Órdenes y API Gateway sigue pendiente.
+Este repositorio contiene el microservicio Tickets, la provisión de SQS y el código de la Lambda que procesará las órdenes pendientes. Tickets se comunica por HTTP/REST y JSON, mantiene su propia base de datos PostgreSQL y no consulta las bases de datos de Users, Events u Orders. La activación del flujo con Órdenes, Eventos y API Gateway sigue pendiente.
 
 ## Qué hace
 
@@ -46,6 +46,8 @@ Todas las rutas están bajo `http://localhost:8081` durante el desarrollo local.
 `POST /interno/tickets` permanece disponible temporalmente para Órdenes con las mismas reglas de autenticación y el mismo comportamiento que `/api/v1/interno/tickets`. Se retirará después de actualizar el cliente de Órdenes.
 
 La ruta `/api/v1/interno/emisiones` no acepta el JWT del comprador como credencial de servicio. Configura `INTERNAL_SERVICE_KEY` con al menos 32 caracteres para habilitarla; si está vacía, responde `401`. Una clave incorrecta también responde `401`. No guardes la clave en el repositorio ni en los mensajes SQS. La emisión mantiene la idempotencia por `ordenId`: primera llamada `201`, reintento idéntico `200`. El contrato del mensaje y la provisión de colas están en [infra/aws/README.md](infra/aws/README.md).
+
+La Lambda de `infra/aws/lambda_ordenes` verifica la orden guardada, reserva aforo en Eventos, pide la emisión a Tickets y actualiza el estado de Órdenes. Su disparador SQS permanece deshabilitado hasta que los otros servicios implementen los contratos detallados en [infra/aws/README.md](infra/aws/README.md). El CI ejecuta sus pruebas independientes además de Maven y Docker.
 
 ### Emitir tickets
 

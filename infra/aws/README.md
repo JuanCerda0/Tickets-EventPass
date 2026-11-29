@@ -41,3 +41,32 @@ No se envía el JWT del comprador ni una clave de servicio a SQS. Lambda deberá
 Esta ruta no consulta el aforo: **Lambda debe reservarlo antes**. La ruta antigua `POST /api/v1/interno/tickets` conserva el JWT del comprador para que Órdenes no se rompa durante la transición. El secreto real se mantendrá en el `.env` del manager y en la configuración de Lambda, fuera de Git y SQS. La integración Lambda → Tickets aún no está desplegada.
 
 La provisión de las colas se verificó en la cuenta AWS Academy `058264497385`: cifrado SQS activo, redrive hacia la cola de fallos, y envío, recepción y borrado de un mensaje de prueba. Ambas colas quedaron sin mensajes visibles después de la prueba.
+
+## Lambda consumidora
+
+El código está en `lambda_ordenes/handler.py` y usa únicamente la biblioteca estándar de Python 3.12. Se prueba sin AWS ni otros microservicios:
+
+```sh
+python -m unittest discover -s infra/aws/lambda_ordenes -p 'test_*.py'
+```
+
+`deploy_lambda.py` empaqueta el código, crea o actualiza `eventpass-procesar-ordenes` con `LabRole` en la VPC del manager y crea el disparador de `eventpass-ordenes-pendientes` con `ReportBatchItemFailures`, tamaño de lote 1 y estado inicial **deshabilitado**. El timeout de Lambda es 20 s frente a los 120 s de visibilidad de SQS. El script se puede repetir; si ya existe un disparador activo, una ejecución sin `--enable` no lo apaga.
+
+El workflow CD ejecuta este despliegue después de provisionar SQS. No habilita por sí mismo el disparador ni reemplaza la configuración de endpoints o clave de una función existente.
+
+```sh
+python infra/aws/deploy_lambda.py
+```
+
+Para habilitarlo después de desplegar Órdenes, Eventos y Tickets, define `ORDENES_BASE_URL`, `EVENTOS_BASE_URL`, `TICKETS_BASE_URL` e `INTERNAL_SERVICE_KEY` en el entorno que ejecuta el script y usa `python infra/aws/deploy_lambda.py --enable`. La clave debe ser la misma que Tickets recibe por su `.env` y tener al menos 32 caracteres. No la publiques en Git ni en SQS. La función se conecta a la subred y grupo de seguridad de las EC2; deben existir reglas de ingreso desde ese grupo para los puertos HTTP de los tres servicios.
+
+### Contratos requeridos de los otros repositorios
+
+- Órdenes debe guardar y confirmar en su base una orden `PENDIENTE` antes de publicar el mensaje. `GET /api/v1/interno/ordenes/{ordenId}` debe devolver `ordenId`, `usuarioId`, `eventoId`, `cantidad` y `estado`, con autenticación de servicio. Lambda compara esos datos con SQS antes de producir efectos.
+- Órdenes debe aceptar `PATCH /api/v1/interno/ordenes/{ordenId}/estado` con `{"estado":"EMITIDA"}` o `{"estado":"RECHAZADA","motivo":"AFORO_INSUFICIENTE"}`, de forma idempotente y autenticada; debe devolver el estado final. Las transiciones deben impedir que un reintento cambie una orden ya finalizada a otro estado.
+- Eventos ya implementa `POST /interno/eventos/{eventoId}/reservas` con `ordenId` y `cantidad`, idempotente por orden. Para reconocer la falta de cupos, Lambda exige HTTP `409` con el texto `No hay cupos suficientes` en el cuerpo. Otro `409` se reintenta y puede terminar en la cola de fallos. Ese cuerpo de error debe verificarse en la integración o reemplazarse por un código estable coordinado con el compañero.
+- Tickets responde a `POST /api/v1/interno/emisiones` con los códigos emitidos. Si falla la actualización final de Órdenes, un reintento vuelve a reservar y emitir con el mismo `ordenId`, sin duplicar la reserva ni los tickets.
+
+Mientras faltan los endpoints de Órdenes, el despliegue de los otros servicios y la clave compartida, el disparador permanece apagado. Una invocación con un mensaje válido sin esa configuración devuelve el identificador en `batchItemFailures`, para que SQS no lo confirme como procesado.
+
+En AWS Academy `058264497385` se comprobó que la función quedó `Active` en la VPC del manager, con runtime Python 3.12, timeout de 20 s y mapping SQS `Disabled`. Una invocación directa con lote vacío respondió `200` y `{"batchItemFailures":[]}`. No se consumieron mensajes de la cola.
