@@ -274,13 +274,17 @@ La API queda disponible en `http://localhost:8081` (o en el puerto configurado e
 6. Inicia sesión con una cuenta `STAFF` y valida un código mediante `POST http://localhost:8081/api/v1/tickets/{codigo}/validaciones`. Repite la llamada y confirma `409`.
 7. Prueba una ruta protegida sin token (`401`) y una operación con rol incorrecto (`403`).
 
+### Pruebas automatizadas independientes
+
+Desde la raíz del repositorio, ejecuta `.\mvnw.cmd test`. La prueba inicia Tickets con una base H2 en memoria y genera JWT exclusivamente de prueba. Comprueba emisión, reintento idempotente por la ruta temporal, consulta, validación por STAFF y acceso sin token. No requiere levantar PostgreSQL, Users, Órdenes ni Eventos. Para verificar PostgreSQL real y el flujo entre servicios, usa el Compose y Postman descritos arriba.
+
 ## Alcance y decisiones
 
 - Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
 - Para mantener la integración acordada sin una credencial adicional de servicio, Orders reenvía el JWT de `COMPRADOR`. Tickets valida el usuario y su rol, pero el token no demuestra que la llamada provenga exclusivamente de Orders; un comprador con JWT válido puede invocar la ruta interna directamente.
 - Los reintentos posteriores a una emisión completada son idempotentes. Dos solicitudes simultáneas para una misma orden todavía pueden competir antes de persistir; el esquema evita duplicar la numeración del ticket, pero este caso concurrente requerirá tratamiento adicional.
 - No hay flujo de reembolso o cancelación en el contrato actual. Tickets no libera aforo y no borra tickets; esa coordinación correspondería a Orders y Events si el alcance cambiara.
-- La comunicación local es REST/JSON síncrona. AWS queda fuera de esta versión.
+- La comunicación local es REST/JSON síncrona. La implementación cloud con API Gateway, cola y función serverless sigue pendiente y es parte de la rúbrica.
 
 ## Información del proyecto
 
