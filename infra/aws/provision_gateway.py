@@ -90,12 +90,13 @@ def ensure_alb(vpc, subnets, link_group, backend_group, targets):
                                   "--protocol", "HTTP", "--port", str(port),
                                   "--target-type", "ip", "--vpc-id", vpc,
                                   "--health-check-path", "/actuator/health",
-                                  "--matcher", "HttpCode=200,401",
+                                  "--matcher", json.dumps({"HttpCode": "200,401"}),
                                   "--healthy-threshold-count", "2")["TargetGroups"][0]
         elif (groups[tg_name]["Matcher"]["HttpCode"] != "200,401"
               or groups[tg_name]["HealthyThresholdCount"] != 2):
             aws("elbv2", "modify-target-group", "--target-group-arn", groups[tg_name]["TargetGroupArn"],
-                "--matcher", "HttpCode=200,401", "--healthy-threshold-count", "2")
+                "--matcher", json.dumps({"HttpCode": "200,401"}),
+                "--healthy-threshold-count", "2")
         tg_arn = groups[tg_name]["TargetGroupArn"]
         desired = [{"Id": address, "Port": port} for address in targets]
         aws("elbv2", "register-targets", "--target-group-arn", tg_arn,
