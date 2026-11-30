@@ -83,3 +83,17 @@ python infra/aws/smoke_tickets.py
 El primer script sincroniza la clave con `/opt/eventpass/tickets/.env` del manager y con las variables de Lambda, configura `TICKETS_BASE_URL` con la IP privada actual del manager y permite TCP 8081 desde el mismo grupo de seguridad. Conserva las otras variables de Lambda y no habilita SQS. El segundo script espera `401` sin clave y `400` con clave y cuerpo inválido, por lo que no crea tickets. Después de actualizar la imagen de Tickets en Swarm, se puede invocar Lambda directamente con `{"smokeTickets":true}`: devuelve `{"ticketsReachable":true}` solo si alcanza la ruta autenticada y Tickets rechaza el cuerpo inválido.
 
 El 29-11-2026 el [CD manual del fork](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46248735157) publicó la imagen `f3c66c7` en ECR y actualizó Tickets en Swarm. El smoke del manager devolvió `401`/`400`; la invocación directa de Lambda devolvió HTTP `200` y `ticketsReachable: true`. La clave usada en el laboratorio es sencilla y queda únicamente en los entornos, no en el repositorio. El mapping SQS continúa deshabilitado hasta integrar Órdenes y Eventos.
+
+## Conexión privada Lambda → Órdenes, Eventos y Tickets
+
+Con los cuatro stacks activos y la misma `INTERNAL_SERVICE_KEY` en sus `.env`, ejecuta desde este repositorio:
+
+```sh
+python infra/aws/deploy_lambda.py
+python infra/aws/configure_private_lambda.py
+python infra/aws/smoke_private_lambda.py
+```
+
+El primer script actualiza el código sin habilitar SQS; el segundo conserva la clave y configura las tres URL con la IP privada actual del manager. También verifica que Lambda comparta el grupo de seguridad y habilita solo el tráfico interno a `8083`/`8084` si falta. La sonda invoca Lambda con `smokePrivate`, comprueba `404` autenticado en una orden inexistente y `400` autenticado en solicitudes inválidas de reserva y emisión. No crea órdenes, reservas ni tickets. Un `401`, error de red o respuesta distinta hace fallar la prueba.
+
+Órdenes tiene dos réplicas Swarm, una de las cuales puede ejecutarse en el worker. Ambos nodos requieren `LabInstanceProfile` para que el AWS SDK publique en SQS sin credenciales dentro del contenedor. Antes de activar el consumidor, configura `SQS_ENABLED=true` y la URL de la cola en `/opt/eventpass/ordenes/.env` y vuelve a desplegar su stack; confirma que una orden `PENDIENTE` aparezca en SQS. Luego habilita el mapping de Lambda. Conserva la visibilidad de la cola en 120 s frente al timeout de Lambda de 20 s.
