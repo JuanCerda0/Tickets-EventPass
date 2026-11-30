@@ -38,6 +38,9 @@ jobs:
       - name: Probar Lambda SQS sin AWS
         run: python3 -m unittest discover -s infra/aws/lambda_ordenes -p 'test_*.py'
 
+      - name: Probar autorizador del Gateway
+        run: python3 -m unittest discover -s infra/aws -p 'test_gateway_authorizer.py'
+
       - name: Construir imagen Docker
         run: docker build --build-arg "VCS_REF=${GITHUB_SHA}" --tag eventpass-tickets:ci .
 

@@ -25,7 +25,9 @@ def http(method, url, payload=None, token=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manager-ip", required=True)
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--manager-ip", help="IP privada del manager para pruebas desde el clúster")
+    destination.add_argument("--gateway-url", help="URL pública de API Gateway para prueba externa")
     parser.add_argument("--event-id", type=int, required=True)
     parser.add_argument("--quantity", type=int, required=True)
     parser.add_argument("--expect", choices=("EMITIDA", "RECHAZADA"), required=True)
@@ -33,10 +35,13 @@ def main():
     if args.event_id <= 0 or args.quantity <= 0:
         parser.error("El evento y la cantidad deben ser positivos")
 
-    users = f"http://{args.manager_ip}:8080"
-    orders = f"http://{args.manager_ip}:8083"
-    events = f"http://{args.manager_ip}:8084"
-    tickets = f"http://{args.manager_ip}:8081"
+    if args.gateway_url:
+        users = orders = events = tickets = args.gateway_url.rstrip("/")
+    else:
+        users = f"http://{args.manager_ip}:8080"
+        orders = f"http://{args.manager_ip}:8083"
+        events = f"http://{args.manager_ip}:8084"
+        tickets = f"http://{args.manager_ip}:8081"
     email = f"ep3-{time.time_ns()}@example.invalid"
     password = "eventpasslab2026"
     _, before = http("GET", f"{events}/api/v1/eventos/{args.event_id}")
@@ -78,7 +83,7 @@ def main():
     if args.expect == "RECHAZADA" and order.get("motivo") != "AFORO_INSUFICIENTE":
         raise RuntimeError(f"Orden {order_id}: motivo inesperado {order.get('motivo')}")
     print(f"Orden {order_id}: {order['estado']}; tickets={len(issued)}; "
-          f"aforo {before['cupoDisponible']}→{after['cupoDisponible']}")
+          f"aforo {before['cupoDisponible']}->{after['cupoDisponible']}")
 
 
 if __name__ == "__main__":
