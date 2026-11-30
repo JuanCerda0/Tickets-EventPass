@@ -4,6 +4,7 @@
 import argparse
 import base64
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -120,7 +121,14 @@ def ensure_alb(vpc, subnets, link_group, backend_group, targets):
 
 
 def users_secret():
+    configured = os.environ.get("JWT_SECRET_BASE64", "").strip()
+    if configured:
+        if len(base64.b64decode(configured, validate=True)) < 32:
+            raise RuntimeError("JWT_SECRET_BASE64 debe decodificar al menos 32 bytes")
+        return configured
     env_path = Path(__file__).resolve().parents[3] / "Users-EventPass" / ".env"
+    if not env_path.exists():
+        raise RuntimeError("Falta JWT_SECRET_BASE64 en Actions o en el .env local de Users")
     for line in env_path.read_text(encoding="utf-8-sig").splitlines():
         if line.startswith("JWT_SECRET_BASE64="):
             value = line.partition("=")[2].strip().strip('"')
@@ -208,6 +216,24 @@ def ensure_gateway(listener_arn, link_id, authorizer_arn, account):
     return api["ApiEndpoint"]
 
 
+def wait_ready(link_id, target_groups):
+    for _ in range(40):
+        links = aws("apigatewayv2", "get-vpc-links")["Items"]
+        link = next(item for item in links if item["VpcLinkId"] == link_id)
+        if link["VpcLinkStatus"] == "FAILED":
+            raise RuntimeError("VPC Link falló durante la inicialización")
+        states = {}
+        for name, arn in target_groups.items():
+            result = aws("elbv2", "describe-target-health", "--target-group-arn", arn)
+            states[name] = [item["TargetHealth"]["State"] for item in result["TargetHealthDescriptions"]]
+        if link["VpcLinkStatus"] == "AVAILABLE" and all(
+                len(targets) == 2 and all(state == "healthy" for state in targets)
+                for targets in states.values()):
+            return
+        time.sleep(15)
+    raise RuntimeError("VPC Link o los cuatro servicios no alcanzaron estado saludable")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lock-down", action="store_true",
@@ -245,8 +271,9 @@ def main():
                    "--subnet-ids", *subnet_ids, "--security-group-ids", link_group)
     auth_arn = ensure_authorizer_function(account)
     endpoint = ensure_gateway(listener, link["VpcLinkId"], auth_arn, account)
+    wait_ready(link["VpcLinkId"], target_groups)
     print(f"API Gateway: {endpoint}")
-    print(f"VPC Link: {link['VpcLinkStatus']}; ALB: {ALB_NAME}")
+    print(f"VPC Link: AVAILABLE; ALB: {ALB_NAME}")
     for name, target_group in target_groups.items():
         status = aws("elbv2", "describe-target-health", "--target-group-arn", target_group)
         print(f"{name}: " + ", ".join(item["TargetHealth"]["State"] for item in status["TargetHealthDescriptions"]))
