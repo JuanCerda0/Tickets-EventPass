@@ -88,7 +88,49 @@ jobs:
         if: steps.manager.outputs.ready == 'true'
         run: python3 scripts/deploy-aws-ssm.py --stack eventpass-tickets --image '${{ steps.image.outputs.uri }}'
 
+      - name: Comprobar worker para integración privada
+        id: worker
+        if: steps.manager.outputs.ready == 'true'
+        run: |
+          state=$(aws ec2 describe-instances --instance-ids i-05a648ebb1c29fff9 --query 'Reservations[0].Instances[0].State.Name' --output text)
+          if [ "$state" = running ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "Worker $state: enciéndelo antes del despliegue manual del Gateway" >&2
+            exit 1
+          else
+            echo "Worker $state: Gateway omitido en este push" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Provisionar API Gateway y su integración privada
+        id: gateway
+        if: steps.worker.outputs.ready == 'true'
+        env:
+          JWT_SECRET_BASE64: ${{ secrets.JWT_SECRET_BASE64 }}
+        run: |
+          test -n "$JWT_SECRET_BASE64" || { echo 'Falta JWT_SECRET_BASE64 en Actions' >&2; exit 1; }
+          python3 infra/aws/provision_gateway.py
+          endpoint=$(aws apigatewayv2 get-apis --query "Items[?Name=='eventpass-http-api'].ApiEndpoint | [0]" --output text)
+          test -n "$endpoint" && test "$endpoint" != None
+          echo "url=$endpoint" >> "$GITHUB_OUTPUT"
+
+      - name: Verificar rutas y protección del Gateway
+        if: steps.gateway.outputs.url != ''
+        run: |
+          for attempt in $(seq 1 12); do
+            python3 infra/aws/smoke_gateway.py --gateway-url '${{ steps.gateway.outputs.url }}' && exit 0
+            sleep 10
+          done
+          exit 1
+
+      - name: Cerrar acceso directo a Users y Tickets
+        if: steps.gateway.outputs.url != ''
+        run: python3 infra/aws/provision_gateway.py --lock-down
+
       - name: Registrar resultado
         if: steps.manager.outputs.ready == 'true'
         run: |
           echo "Tickets desplegado: ${{ steps.image.outputs.uri }}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n '${{ steps.gateway.outputs.url }}' ]; then
+            echo "API Gateway verificado: ${{ steps.gateway.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+          fi
