@@ -97,6 +97,23 @@ class HandlerTests(unittest.TestCase):
                          ("http://tickets", "/api/v1/interno/emisiones"))
         self.assertEqual(call.call_args.args[3:], ("POST", {}))
 
+    def test_smoke_private_comprueba_los_tres_destinos_sin_efectos(self):
+        def fake_call(base, path, key, method="GET", payload=None):
+            status = 404 if base == "http://ordenes" else 400
+            raise handler.ServiceError(status, "error esperado")
+
+        with patch.object(handler, "call", side_effect=fake_call) as call:
+            result = handler.lambda_handler({"smokePrivate": True}, None)
+        self.assertEqual(result, {"ordersReachable": True, "eventsReachable": True,
+                                  "ticketsReachable": True})
+        self.assertEqual([entry.args[0] for entry in call.call_args_list],
+                         ["http://ordenes", "http://eventos", "http://tickets"])
+
+    def test_smoke_private_rechaza_un_destino_sin_clave_valida(self):
+        with patch.object(handler, "call", side_effect=handler.ServiceError(401, "Unauthorized")):
+            with self.assertRaises(handler.ServiceError):
+                handler.lambda_handler({"smokePrivate": True}, None)
+
 
 if __name__ == "__main__":
     unittest.main()
