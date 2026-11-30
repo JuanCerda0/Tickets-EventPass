@@ -115,6 +115,8 @@ El puerto `8080` de Users también debe aceptar tráfico desde el grupo de segur
 
 En GitHub Actions, el CD de Tickets toma `JWT_SECRET_BASE64` de un secret del fork; localmente, el script acepta esa variable de entorno o el `.env` ignorado de Users. Tras desplegar Tickets, el workflow comprueba el worker, reconcilia Gateway/ALB/VPC Link/autorizador, espera que el enlace y los ocho destinos estén saludables, prueba las rutas públicas y bloqueadas y retira reglas CIDR directas a `8080`/`8081`. Si falta el secreto, la etapa falla sin imprimirlo. Las credenciales temporales AWS del fork también deben renovarse cuando rote AWS Academy. Con `CD_ENABLED=true`, un push a `develop` ejecuta estas etapas; `workflow_dispatch` permite repetirlas manualmente.
 
+El push de `24d2daf` activó [CI Tickets](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46428457580) y [CD Tickets](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46428457454), ambos exitosos. CD publicó la imagen, desplegó Tickets en Swarm, reconcilió los recursos privados del Gateway, pasó `smoke_gateway.py` y ejecutó el cierre de acceso directo. Un intento previo falló por pasar el matcher `200,401` de ALB en formato shorthand de AWS CLI; se corrigió a JSON, se verificó localmente y el siguiente push completó todas las etapas. Los secrets se renovaron con valores del laboratorio sin registrarlos en Git ni en logs.
+
 ```sh
 python infra/aws/provision_gateway.py
 python infra/aws/smoke_gateway.py --gateway-url https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com
