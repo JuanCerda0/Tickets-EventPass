@@ -143,3 +143,11 @@ python infra/aws/flow_scale_lab.py --gateway-url https://mgwgf1bfod.execute-api.
 La prueba crea un evento de tres cupos, inicia el escalado de Eventos a tres réplicas, exige observar `2/3` antes de enviar la compra por API Gateway, espera el resultado final de la orden, verifica tickets y aforo, espera `3/3` y restaura `2/2` incluso si falla la compra. Después ejecuta otra compra y comprueba el aforo final. Si el disparador SQS está deshabilitado, se detiene antes de crear datos o escalar.
 
 El 30-11-2026 pasó con el evento `4`: la orden `10` fue aceptada `202/PENDIENTE` durante `2/3` y terminó `EMITIDA` con un ticket y aforo `3→2` mientras aún había `2/3` réplicas. Eventos alcanzó `3/3` y volvió a `2/2`; la orden `11` también terminó `EMITIDA`, con un ticket y aforo `2→1`. El mapping terminó `Enabled` y SQS sin mensajes pendientes. Esto prueba continuidad durante el escalado, no alta disponibilidad de la base MySQL, cuyo volumen sigue fijado al manager.
+
+### Emisión simultánea en Tickets
+
+```sh
+python infra/aws/smoke_concurrent_emission.py
+```
+
+La sonda envía ocho solicitudes simultáneas con el mismo `ordenId` a la ruta interna del manager. Espera una respuesta `201`, siete `200`, cuerpos idénticos y exactamente dos tickets. Usa la clave local del `.env` de Tickets sin imprimirla. Requiere el código nuevo desplegado en las réplicas Swarm y PostgreSQL accesible; las pruebas unitarias con H2 desactivan el advisory lock mediante `app.emision.advisory-lock=false`.

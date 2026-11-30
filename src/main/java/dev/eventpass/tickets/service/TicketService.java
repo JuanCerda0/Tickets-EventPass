@@ -27,11 +27,14 @@ public class TicketService {
 
     private final TicketRepository ticketRepository;
     private final CodigoTicketService codigoTicketService;
+    private final OrdenEmisionLock ordenEmisionLock;
 
     @Autowired
-    public TicketService(TicketRepository ticketRepository, CodigoTicketService codigoTicketService) {
+    public TicketService(TicketRepository ticketRepository, CodigoTicketService codigoTicketService,
+            OrdenEmisionLock ordenEmisionLock) {
         this.ticketRepository = ticketRepository;
         this.codigoTicketService = codigoTicketService;
+        this.ordenEmisionLock = ordenEmisionLock;
     }
 
     @Transactional
@@ -48,6 +51,7 @@ public class TicketService {
     }
 
     private ResultadoEmision emitirValidado(EmitirTicketsRequest request) {
+        ordenEmisionLock.bloquear(request.ordenId());
         List<Ticket> existentes = ticketRepository.findAllByOrdenIdOrderByNumeroEnOrdenAsc(request.ordenId());
         if (!existentes.isEmpty()) {
             if (!coincidenConSolicitud(existentes, request)) {
