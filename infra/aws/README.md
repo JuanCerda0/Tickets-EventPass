@@ -113,6 +113,8 @@ El puerto `8080` de Users también debe aceptar tráfico desde el grupo de segur
 
 `provision_gateway.py` crea una HTTP API pública con stage `$default`, VPC Link, ALB **interno** y cuatro target groups privados hacia las réplicas Swarm. El ALB recibe tráfico solo del grupo de seguridad del VPC Link; los puertos `8080`, `8081`, `8083` y `8084` de las EC2 solo aceptan tráfico del ALB o del propio grupo del clúster. Los healthchecks aceptan `200` y `401`: Users/Tickets protegen `/actuator/health` con JWT. El script usa la VPC del manager, dos subredes y la clave `JWT_SECRET_BASE64` del `.env` local de Users, sin escribirla en Git. Requiere AWS Academy activa, manager/worker encendidos y AWS CLI con permisos. Se puede repetir para reconciliar recursos. ALB y EC2 consumen créditos mientras estén encendidos.
 
+En GitHub Actions, el CD de Tickets toma `JWT_SECRET_BASE64` de un secret del fork; localmente, el script acepta esa variable de entorno o el `.env` ignorado de Users. Tras desplegar Tickets, el workflow comprueba el worker, reconcilia Gateway/ALB/VPC Link/autorizador, espera que el enlace y los ocho destinos estén saludables, prueba las rutas públicas y bloqueadas y retira reglas CIDR directas a `8080`/`8081`. Si falta el secreto, la etapa falla sin imprimirlo. Las credenciales temporales AWS del fork también deben renovarse cuando rote AWS Academy. Con `CD_ENABLED=true`, un push a `develop` ejecuta estas etapas; `workflow_dispatch` permite repetirlas manualmente.
+
 ```sh
 python infra/aws/provision_gateway.py
 python infra/aws/smoke_gateway.py --gateway-url https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com
