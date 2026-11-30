@@ -59,7 +59,12 @@ def call(base, path, key, method="GET", payload=None):
 
 
 def is_no_capacity(exc):
-    return exc.status == 409 and "no hay cupos suficientes" in exc.body.casefold()
+    if exc.status != 409:
+        return False
+    try:
+        return json.loads(exc.body).get("code") == "AFORO_INSUFICIENTE"
+    except (ValueError, AttributeError):
+        return False
 
 
 def update_order(values, order_id, state, reason=None):
@@ -91,7 +96,7 @@ def process(body):
     try:
         reservation = call(
             values["EVENTOS_BASE_URL"],
-            f"/interno/eventos/{message['eventoId']}/reservas", key, "POST",
+            f"/api/v1/interno/eventos/{message['eventoId']}/reservas", key, "POST",
             {"ordenId": order_id, "cantidad": message["cantidad"]},
         )
     except ServiceError as exc:
