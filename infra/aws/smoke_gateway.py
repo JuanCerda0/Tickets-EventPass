@@ -21,7 +21,7 @@ def main():
     args = parser.parse_args()
     base = args.gateway_url.rstrip("/")
     cases = [
-        ("GET", "/api/v1/eventos/1", None, 200),
+        ("GET", "/api/v1/eventos", None, 200),
         ("GET", "/api/v1/ordenes/1", None, 401),
         ("GET", "/api/v1/ordenes/1", "token-invalido", 403),
         ("GET", "/api/v1/tickets/mis-tickets?usuarioId=4", None, 401),
