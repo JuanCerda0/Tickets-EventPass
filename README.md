@@ -368,7 +368,7 @@ Esto se probó con el [CI](https://github.com/git-john-droid/Tickets-EventPass/a
 - La ruta heredada con JWT de `COMPRADOR` sigue disponible mientras se integran los otros repositorios; un comprador con ese JWT puede invocarla directamente. Se retirará tras verificar el flujo nuevo.
 - Los reintentos posteriores a una emisión completada son idempotentes. Dos solicitudes simultáneas para una misma orden todavía pueden competir antes de persistir; el esquema evita duplicar la numeración del ticket, pero este caso concurrente requerirá tratamiento adicional.
 - No hay flujo de reembolso o cancelación en el contrato actual. Tickets no libera aforo y no borra tickets; esa coordinación correspondería a Orders y Events si el alcance cambiara.
-- Las colas SQS y la Lambda consumidora están desplegadas. Órdenes y Eventos ya operan en Swarm desde forks del estudiante, sin modificar los repositorios originales del equipo. La Lambda dispone de una sonda `smokePrivate` que comprueba las tres rutas internas sin escribir datos; los comandos están en `infra/aws/README.md`. Faltan los PR, API Gateway y la compra asíncrona completa.
+- Las colas SQS y la Lambda consumidora están desplegadas. Órdenes y Eventos operan en Swarm desde forks del estudiante, sin modificar los repositorios originales del equipo. La sonda `smokePrivate` comprobó las tres rutas internas sin escribir datos. El flujo real SQS → Lambda → Eventos/Tickets/Órdenes emitió dos tickets para una compra con cupo y rechazó otra sin cupo; un duplicado no creó tickets adicionales. Los comandos y resultados están en `infra/aws/README.md`. Faltan los PR y API Gateway.
 
 ## Información del proyecto
 

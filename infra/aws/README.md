@@ -97,3 +97,14 @@ python infra/aws/smoke_private_lambda.py
 El primer script actualiza el código sin habilitar SQS; el segundo conserva la clave y configura las tres URL con la IP privada actual del manager. También verifica que Lambda comparta el grupo de seguridad y habilita solo el tráfico interno a `8083`/`8084` si falta. La sonda invoca Lambda con `smokePrivate`, comprueba `404` autenticado en una orden inexistente y `400` autenticado en solicitudes inválidas de reserva y emisión. No crea órdenes, reservas ni tickets. Un `401`, error de red o respuesta distinta hace fallar la prueba.
 
 Órdenes tiene dos réplicas Swarm, una de las cuales puede ejecutarse en el worker. Ambos nodos requieren `LabInstanceProfile` para que el AWS SDK publique en SQS sin credenciales dentro del contenedor. Antes de activar el consumidor, configura `SQS_ENABLED=true` y la URL de la cola en `/opt/eventpass/ordenes/.env` y vuelve a desplegar su stack; confirma que una orden `PENDIENTE` aparezca en SQS. Luego habilita el mapping de Lambda. Conserva la visibilidad de la cola en 120 s frente al timeout de Lambda de 20 s.
+
+### Prueba real desde el worker
+
+`flow_lab.py` se ejecuta desde un nodo del clúster que alcance los cuatro puertos privados. Registra un comprador de prueba, inicia sesión, crea una orden, espera el estado final y comprueba tickets y aforo sin mostrar el JWT:
+
+```sh
+python3 flow_lab.py --manager-ip 172.31.93.167 --event-id 1 --quantity 2 --expect EMITIDA
+python3 flow_lab.py --manager-ip 172.31.93.167 --event-id 1 --quantity 9 --expect RECHAZADA
+```
+
+El puerto `8080` de Users también debe aceptar tráfico desde el grupo de seguridad del clúster para que el worker ejecute registro/login. En la prueba del 30-11-2026, la primera orden quedó `EMITIDA`, generó dos tickets y redujo el aforo `5→3`; la segunda quedó `RECHAZADA` por `AFORO_INSUFICIENTE`, sin tickets ni cambio de aforo. Un mensaje idéntico de la primera orden llegó a Lambda, que registró `Orden 1 ya finalizada`; PostgreSQL mantuvo exactamente dos tickets y MySQL conservó tres cupos. Un mensaje con `usuarioId` distinto fue rechazado y se reintentó, sin afectar la orden. La cola de fallos se verifica aparte tras agotar las cinco recepciones configuradas.
