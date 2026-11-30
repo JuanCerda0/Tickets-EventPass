@@ -364,11 +364,11 @@ Esto se probó con el [CI](https://github.com/git-john-droid/Tickets-EventPass/a
 
 ## Alcance y decisiones
 
-- Tickets emite solo después de que Orders obtuvo confirmación de reserva de Events.
-- Para mantener la integración acordada sin una credencial adicional de servicio, Orders reenvía el JWT de `COMPRADOR`. Tickets valida el usuario y su rol, pero el token no demuestra que la llamada provenga exclusivamente de Orders; un comprador con JWT válido puede invocar la ruta interna directamente.
+- En el flujo asíncrono, Lambda solicita la emisión solo después de que Eventos confirmó una reserva. La ruta de servicio exige `X-EventPass-Service-Key`.
+- La ruta heredada con JWT de `COMPRADOR` sigue disponible mientras se integran los otros repositorios; un comprador con ese JWT puede invocarla directamente. Se retirará tras verificar el flujo nuevo.
 - Los reintentos posteriores a una emisión completada son idempotentes. Dos solicitudes simultáneas para una misma orden todavía pueden competir antes de persistir; el esquema evita duplicar la numeración del ticket, pero este caso concurrente requerirá tratamiento adicional.
 - No hay flujo de reembolso o cancelación en el contrato actual. Tickets no libera aforo y no borra tickets; esa coordinación correspondería a Orders y Events si el alcance cambiara.
-- La comunicación actual entre los cuatro microservicios sigue siendo REST/JSON síncrona. Las colas SQS ya están provisionadas, pero aún faltan el productor de Órdenes, la función consumidora Lambda, API Gateway y la prueba asíncrona de extremo a extremo.
+- Las colas SQS y la Lambda consumidora están desplegadas. El productor de Órdenes y el contrato de Eventos están preparados en ramas locales; faltan sus PR, despliegues, API Gateway y la prueba asíncrona de extremo a extremo.
 
 ## Información del proyecto
 

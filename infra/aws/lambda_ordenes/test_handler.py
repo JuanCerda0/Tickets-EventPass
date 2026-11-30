@@ -52,7 +52,7 @@ class HandlerTests(unittest.TestCase):
             if method == "GET":
                 return {**MESSAGE, "estado": "PENDIENTE"}
             if base == "http://eventos":
-                raise handler.ServiceError(409, '{"detail":"No hay cupos suficientes"}')
+                raise handler.ServiceError(409, '{"code":"AFORO_INSUFICIENTE","detail":"No hay cupos suficientes"}')
             return {"estado": "RECHAZADA"}
 
         with patch.object(handler, "call", side_effect=fake_call):
@@ -61,6 +61,16 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual([entry[0] for entry in calls],
                          ["http://ordenes", "http://eventos", "http://ordenes"])
         self.assertEqual(calls[-1][2], {"estado": "RECHAZADA", "motivo": "AFORO_INSUFICIENTE"})
+
+    def test_otro_conflicto_de_reserva_se_reintenta(self):
+        def fake_call(base, path, key, method="GET", payload=None):
+            if method == "GET":
+                return {**MESSAGE, "estado": "PENDIENTE"}
+            raise handler.ServiceError(409, '{"code":"RESERVA_CONFLICTO"}')
+
+        with patch.object(handler, "call", side_effect=fake_call):
+            self.assertEqual(handler.lambda_handler(self.event(MESSAGE), None),
+                             {"batchItemFailures": [{"itemIdentifier": "0"}]})
 
     def test_falla_parcial_y_no_acepta_mensaje_con_datos_distintos(self):
         def fake_call(base, path, key, method="GET", payload=None):
