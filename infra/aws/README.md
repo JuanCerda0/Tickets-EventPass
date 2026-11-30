@@ -108,3 +108,18 @@ python3 flow_lab.py --manager-ip 172.31.93.167 --event-id 1 --quantity 9 --expec
 ```
 
 El puerto `8080` de Users también debe aceptar tráfico desde el grupo de seguridad del clúster para que el worker ejecute registro/login. En la prueba del 30-11-2026, la primera orden quedó `EMITIDA`, generó dos tickets y redujo el aforo `5→3`; la segunda quedó `RECHAZADA` por `AFORO_INSUFICIENTE`, sin tickets ni cambio de aforo. Un mensaje idéntico de la primera orden llegó a Lambda, que registró `Orden 1 ya finalizada`; PostgreSQL mantuvo exactamente dos tickets y MySQL conservó tres cupos. Un mensaje con `usuarioId` distinto fue rechazado por discrepancia con la orden persistida cinco veces (logs de 12:32 a 12:40 UTC). A las 12:42 UTC la cola `eventpass-ordenes-fallidas` mostró un mensaje visible y la cola fuente quedó vacía. No se alteraron orden, tickets ni aforo.
+
+## API Gateway y compra externa
+
+`provision_gateway.py` crea una HTTP API pública con stage `$default`, VPC Link, ALB **interno** y cuatro target groups privados hacia las réplicas Swarm. El ALB recibe tráfico solo del grupo de seguridad del VPC Link; los puertos `8080`, `8081`, `8083` y `8084` de las EC2 solo aceptan tráfico del ALB o del propio grupo del clúster. Los healthchecks aceptan `200` y `401`: Users/Tickets protegen `/actuator/health` con JWT. El script usa la VPC del manager, dos subredes y la clave `JWT_SECRET_BASE64` del `.env` local de Users, sin escribirla en Git. Requiere AWS Academy activa, manager/worker encendidos y AWS CLI con permisos. Se puede repetir para reconciliar recursos. ALB y EC2 consumen créditos mientras estén encendidos.
+
+```sh
+python infra/aws/provision_gateway.py
+python infra/aws/smoke_gateway.py --gateway-url https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com
+python infra/aws/flow_lab.py --gateway-url https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com --event-id 1 --quantity 1 --expect EMITIDA
+python infra/aws/flow_lab.py --gateway-url https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com --event-id 1 --quantity 9 --expect RECHAZADA
+```
+
+El Gateway expone solo registro y login, consultas de Eventos, operaciones propias de Users, compra/consulta de Órdenes, consulta de tickets propios y validación por STAFF. Las rutas con JWT pasan por `eventpass-gateway-jwt`, una Lambda que comprueba firma HMAC, emisor y expiración; cada microservicio vuelve a aplicar sus permisos por rol. No hay ruta de Gateway para `/api/v1/interno/*`, provisión de STAFF, escritura de Eventos ni `/actuator/*`. Tras las pruebas, `python infra/aws/provision_gateway.py --lock-down` retira reglas CIDR directas a `8080`/`8081`; no elimina SSH ni tráfico interno.
+
+El 30-11-2026 la URL pública respondió `200` al consultar el evento `1`, `401` sin JWT y `403` con token inválido; las rutas internas/administrativas respondieron `404`. Desde esa URL, la orden `4` recorrió Gateway → Swarm → SQS → Lambda → Eventos/Tickets y terminó `EMITIDA` con un ticket y aforo `2→1`. La orden `5` terminó `RECHAZADA` por falta de aforo, sin tickets ni cambio de aforo. Tras retirar el acceso CIDR directo a `8080`/`8081`, la sonda externa volvió a pasar. Los originales de Órdenes y Eventos no se modificaron.
