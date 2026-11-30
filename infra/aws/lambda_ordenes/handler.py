@@ -67,6 +67,16 @@ def is_no_capacity(exc):
         return False
 
 
+def expect_error(base, path, key, expected, method="GET", payload=None):
+    try:
+        call(base, path, key, method, payload)
+    except ServiceError as exc:
+        if exc.status == expected:
+            return
+        raise
+    raise ValueError(f"La ruta de sondeo no devolvió HTTP {expected}")
+
+
 def update_order(values, order_id, state, reason=None):
     response = call(
         values["ORDENES_BASE_URL"], f"/api/v1/interno/ordenes/{order_id}/estado",
@@ -121,6 +131,16 @@ def process(body):
 
 
 def lambda_handler(event, context):
+    if event.get("smokePrivate") is True and not event.get("Records"):
+        values = config()
+        key = values["INTERNAL_SERVICE_KEY"]
+        expect_error(values["ORDENES_BASE_URL"], "/api/v1/interno/ordenes/0", key, 404)
+        expect_error(values["EVENTOS_BASE_URL"], "/api/v1/interno/eventos/0/reservas",
+                     key, 400, "POST", {"ordenId": 0, "cantidad": 0})
+        expect_error(values["TICKETS_BASE_URL"], "/api/v1/interno/emisiones",
+                     key, 400, "POST", {})
+        return {"ordersReachable": True, "eventsReachable": True, "ticketsReachable": True}
+
     if event.get("smokeTickets") is True and not event.get("Records"):
         values = config(("TICKETS_BASE_URL", "INTERNAL_SERVICE_KEY"))
         try:
