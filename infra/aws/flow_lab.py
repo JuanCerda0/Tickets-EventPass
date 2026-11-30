@@ -23,6 +23,56 @@ def http(method, url, payload=None, token=None):
         raise RuntimeError(f"{method} {url}: HTTP {exc.code}: {detail}") from exc
 
 
+def run_purchase(users, orders, events, tickets, event_id, quantity, expect, before_order=None):
+    """Ejecuta y verifica una compra; before_order permite iniciar una prueba de escalado."""
+    email = f"ep3-{time.time_ns()}@example.invalid"
+    password = "eventpasslab2026"
+    _, before = http("GET", f"{events}/api/v1/eventos/{event_id}")
+    status, buyer = http("POST", f"{users}/api/v1/usuarios",
+                         {"nombre": "Comprador EP3", "email": email, "contrasena": password})
+    if status != 201:
+        raise RuntimeError(f"Registro respondió {status}")
+    buyer_id = buyer["id"]
+    status, login = http("POST", f"{users}/api/v1/auth/login",
+                         {"email": email, "contrasena": password})
+    if status != 200:
+        raise RuntimeError(f"Login respondió {status}")
+    token = login["token"]
+    if before_order:
+        before_order()
+    status, order = http("POST", f"{orders}/api/v1/ordenes",
+                         {"usuarioId": buyer_id, "eventoId": event_id,
+                          "cantidad": quantity}, token)
+    if status != 202 or order["estado"] != "PENDIENTE":
+        raise RuntimeError(f"La orden no comenzó pendiente: HTTP {status}, {order}")
+    order_id = order["ordenId"]
+    print(f"Registro 201; login 200; orden {order_id} aceptada 202/PENDIENTE", flush=True)
+
+    for _ in range(90):
+        time.sleep(2)
+        _, order = http("GET", f"{orders}/api/v1/ordenes/{order_id}", token=token)
+        if order["estado"] != "PENDIENTE":
+            break
+    if order["estado"] != expect:
+        raise RuntimeError(f"Orden {order_id}: se esperaba {expect}, obtuvo {order['estado']}")
+
+    _, buyer_tickets = http("GET", f"{tickets}/api/v1/tickets/mis-tickets?usuarioId={buyer_id}",
+                            token=token)
+    issued = [ticket for ticket in buyer_tickets if ticket["ordenId"] == order_id]
+    _, after = http("GET", f"{events}/api/v1/eventos/{event_id}")
+    expected_count = quantity if expect == "EMITIDA" else 0
+    expected_capacity = before["cupoDisponible"] - expected_count
+    if len(issued) != expected_count or after["cupoDisponible"] != expected_capacity:
+        raise RuntimeError(f"Orden {order_id}: tickets={len(issued)}, aforo={after['cupoDisponible']}; "
+                           f"se esperaba {expected_count} y {expected_capacity}")
+    if expect == "RECHAZADA" and order.get("motivo") != "AFORO_INSUFICIENTE":
+        raise RuntimeError(f"Orden {order_id}: motivo inesperado {order.get('motivo')}")
+    print(f"Orden {order_id}: {order['estado']}; tickets={len(issued)}; "
+          f"aforo {before['cupoDisponible']}->{after['cupoDisponible']}")
+    return {"order_id": order_id, "event_id": event_id,
+            "before_capacity": before["cupoDisponible"], "after_capacity": after["cupoDisponible"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     destination = parser.add_mutually_exclusive_group(required=True)
@@ -42,48 +92,7 @@ def main():
         orders = f"http://{args.manager_ip}:8083"
         events = f"http://{args.manager_ip}:8084"
         tickets = f"http://{args.manager_ip}:8081"
-    email = f"ep3-{time.time_ns()}@example.invalid"
-    password = "eventpasslab2026"
-    _, before = http("GET", f"{events}/api/v1/eventos/{args.event_id}")
-    status, buyer = http("POST", f"{users}/api/v1/usuarios",
-                         {"nombre": "Comprador EP3", "email": email, "contrasena": password})
-    if status != 201:
-        raise RuntimeError(f"Registro respondió {status}")
-    buyer_id = buyer["id"]
-    status, login = http("POST", f"{users}/api/v1/auth/login",
-                         {"email": email, "contrasena": password})
-    if status != 200:
-        raise RuntimeError(f"Login respondió {status}")
-    token = login["token"]
-    status, order = http("POST", f"{orders}/api/v1/ordenes",
-                         {"usuarioId": buyer_id, "eventoId": args.event_id,
-                          "cantidad": args.quantity}, token)
-    if status != 202 or order["estado"] != "PENDIENTE":
-        raise RuntimeError(f"La orden no comenzó pendiente: HTTP {status}, {order}")
-    order_id = order["ordenId"]
-    print(f"Registro 201; login 200; orden {order_id} aceptada 202/PENDIENTE", flush=True)
-
-    for _ in range(90):
-        time.sleep(2)
-        _, order = http("GET", f"{orders}/api/v1/ordenes/{order_id}", token=token)
-        if order["estado"] != "PENDIENTE":
-            break
-    if order["estado"] != args.expect:
-        raise RuntimeError(f"Orden {order_id}: se esperaba {args.expect}, obtuvo {order['estado']}")
-
-    _, buyer_tickets = http("GET", f"{tickets}/api/v1/tickets/mis-tickets?usuarioId={buyer_id}",
-                            token=token)
-    issued = [ticket for ticket in buyer_tickets if ticket["ordenId"] == order_id]
-    _, after = http("GET", f"{events}/api/v1/eventos/{args.event_id}")
-    expected_count = args.quantity if args.expect == "EMITIDA" else 0
-    expected_capacity = before["cupoDisponible"] - expected_count
-    if len(issued) != expected_count or after["cupoDisponible"] != expected_capacity:
-        raise RuntimeError(f"Orden {order_id}: tickets={len(issued)}, aforo={after['cupoDisponible']}; "
-                           f"se esperaba {expected_count} y {expected_capacity}")
-    if args.expect == "RECHAZADA" and order.get("motivo") != "AFORO_INSUFICIENTE":
-        raise RuntimeError(f"Orden {order_id}: motivo inesperado {order.get('motivo')}")
-    print(f"Orden {order_id}: {order['estado']}; tickets={len(issued)}; "
-          f"aforo {before['cupoDisponible']}->{after['cupoDisponible']}")
+    run_purchase(users, orders, events, tickets, args.event_id, args.quantity, args.expect)
 
 
 if __name__ == "__main__":

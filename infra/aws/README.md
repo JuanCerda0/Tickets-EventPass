@@ -131,3 +131,15 @@ El 30-11-2026 la URL pública respondió `200` al consultar el evento `1`, `401`
 ## Despliegue conjunto de Swarm
 
 Desde este repositorio se ejecutó `python scripts/deploy-all-aws-ssm.py` para obtener un plan sin desplegar (`SSM 7bf19963-6427-44c2-b037-9d4f255fa071`) y `python scripts/deploy-all-aws-ssm.py --apply` para reconciliar los cuatro stacks con sus imágenes ECR actuales. La versión final, con login Docker temporal, pasó en `SSM 68556825-ac80-4b69-bfa6-0c9e3a6045f9`. Se comprobaron ocho servicios: Users, Tickets, Eventos y Órdenes `2/2` cada uno, y sus PostgreSQL/MySQL `1/1`. Las APIs estaban repartidas entre manager y worker, ambos `Ready/Active`. `smoke_gateway.py` pasó después de la primera aplicación. El script exige los directorios, `.env` y stacks ya instalados en `/opt/eventpass`; no sustituye el aprovisionamiento inicial del clúster ni mezcla las cuatro bases en un stack único.
+
+### Compra externa durante el escalado
+
+Con el mapping SQS → Lambda en estado `Enabled`, el manager en `2/2` y AWS CLI vigente:
+
+```sh
+python infra/aws/flow_scale_lab.py --gateway-url https://mgwgf1bfod.execute-api.us-east-1.amazonaws.com
+```
+
+La prueba crea un evento de tres cupos, inicia el escalado de Eventos a tres réplicas, exige observar `2/3` antes de enviar la compra por API Gateway, espera el resultado final de la orden, verifica tickets y aforo, espera `3/3` y restaura `2/2` incluso si falla la compra. Después ejecuta otra compra y comprueba el aforo final. Si el disparador SQS está deshabilitado, se detiene antes de crear datos o escalar.
+
+El 30-11-2026 pasó con el evento `4`: la orden `10` fue aceptada `202/PENDIENTE` durante `2/3` y terminó `EMITIDA` con un ticket y aforo `3→2` mientras aún había `2/3` réplicas. Eventos alcanzó `3/3` y volvió a `2/2`; la orden `11` también terminó `EMITIDA`, con un ticket y aforo `2→1`. El mapping terminó `Enabled` y SQS sin mensajes pendientes. Esto prueba continuidad durante el escalado, no alta disponibilidad de la base MySQL, cuyo volumen sigue fijado al manager.
