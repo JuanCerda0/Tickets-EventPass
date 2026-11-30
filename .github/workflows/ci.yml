@@ -41,6 +41,11 @@ jobs:
       - name: Probar autorizador del Gateway
         run: python3 -m unittest discover -s infra/aws -p 'test_gateway_authorizer.py'
 
+      - name: Validar orquestador de cuatro stacks
+        run: |
+          sh -n scripts/deploy-all-swarm.sh
+          python3 -m py_compile scripts/deploy-all-aws-ssm.py
+
       - name: Construir imagen Docker
         run: docker build --build-arg "VCS_REF=${GITHUB_SHA}" --tag eventpass-tickets:ci .
 

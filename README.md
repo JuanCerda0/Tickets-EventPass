@@ -336,6 +336,19 @@ docker service scale eventpass-tickets_tickets=2
 
 El stack se elimina con `docker stack rm eventpass-tickets`. El volumen de PostgreSQL queda en el nodo etiquetado. Este despliegue de práctica mantiene una sola base: si se pierde ese nodo, la base no tiene conmutación automática. La alta disponibilidad de datos requeriría PostgreSQL administrado o almacenamiento compartido. Users y Tickets se despliegan como stacks separados, cada uno con su base propia.
 
+### Despliegue conjunto de los cuatro microservicios
+
+`scripts/deploy-all-swarm.sh` coordina los cuatro archivos `stack.swarm.yaml` de Users, Tickets, Eventos y Órdenes. Conserva una red y una base por stack, y carga cada `.env` solo en su proceso. Requiere que los cuatro directorios y sus imágenes ECR ya existan en `/opt/eventpass` del manager; la instalación inicial de cada uno se hace con su CD o script individual. Para revisar y volver a aplicar las imágenes actualmente desplegadas desde AWS CLI local:
+
+```sh
+python scripts/deploy-all-aws-ssm.py
+python scripts/deploy-all-aws-ssm.py --apply
+```
+
+El primer comando solo imprime el plan; el segundo envía el orquestador mediante SSM, ejecuta `docker stack deploy` para los cuatro stacks y exige cuatro APIs `2/2` y cuatro bases `1/1`. Muestra los nodos que ejecutan cada API y verifica las imágenes. En el manager también se puede ejecutar `sh /opt/eventpass/deploy-all-swarm.sh --plan` o `--apply`; para una primera instalación admite cuatro URI ECR con SHA completo en orden Users, Tickets, Eventos y Órdenes. El login a ECR usa una configuración temporal de Docker que se elimina al terminar. No se imprimen las variables de los `.env`.
+
+En la prueba del 30-11-2026, manager y worker estaban `Ready/Active`; las cuatro APIs quedaron `2/2`, repartidas entre ambos nodos, y PostgreSQL/MySQL `1/1` por servicio. La sonda del Gateway pasó después del despliegue conjunto. Los IDs de SSM y el resultado se registran en `infra/aws/README.md`.
+
 En AWS Academy (`us-east-1`), la imagen `eventpass-tickets:<commit>` se publica en un repositorio privado de ECR y se despliega desde el manager junto con Users. El clúster usa dos EC2 Amazon Linux 2023 y una etiqueta `eventpass_db=true` en el nodo con los volúmenes PostgreSQL. La autenticación en ECR se obtiene con AWS CLI y `docker login --password-stdin`; no requiere iniciar sesión en Docker Desktop.
 
 En la prueba multinodo, Tickets alcanzó `2/2` réplicas repartidas entre manager y worker, escaló a `3/3` y volvió a `2/2`. La emisión con un JWT obtenido de Users respondió `201`, y la consulta desde el otro nodo respondió `200` con el ticket creado.
