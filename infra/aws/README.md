@@ -151,3 +151,5 @@ python infra/aws/smoke_concurrent_emission.py
 ```
 
 La sonda envía ocho solicitudes simultáneas con el mismo `ordenId` a la ruta interna del manager. Espera una respuesta `201`, siete `200`, cuerpos idénticos y exactamente dos tickets. Usa la clave local del `.env` de Tickets sin imprimirla. Requiere el código nuevo desplegado en las réplicas Swarm y PostgreSQL accesible; las pruebas unitarias con H2 desactivan el advisory lock mediante `app.emision.advisory-lock=false`.
+
+El 30-11-2026, el push `91581b4` completó [CI](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46518354472) y [CD](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46518354473) automáticamente. El CD publicó la nueva imagen y la desplegó en Swarm. La sonda SSM `d5d606ec-2c45-4bf2-a8e5-f02eace380f1` ejecutó ocho emisiones para `ordenId=1796074713391281600`: un `201`, siete `200`, una respuesta única con dos tickets. El mapping SQS → Lambda permaneció `Enabled` y la cola fuente sin mensajes visibles ni en proceso.
