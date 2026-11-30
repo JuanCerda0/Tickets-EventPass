@@ -27,7 +27,8 @@ import tools.jackson.databind.ObjectMapper;
     "spring.datasource.password=",
     "spring.jpa.hibernate.ddl-auto=create-drop",
     "app.jwt.secret-base64=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
-    "app.internal.service-key=eventpass-service-test-key-32-chars"
+    "app.internal.service-key=eventpass-service-test-key-32-chars",
+    "app.emision.advisory-lock=false"
 })
 @AutoConfigureMockMvc
 class TicketsApplicationTests {
