@@ -385,6 +385,8 @@ Para demostrar CD desde un push, enciende ambos nodos, renueva los secretos AWS 
 
 Esto se probó con el [CI](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46240310381) y [CD](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46240310408) disparados por el push de `cee1507ac99da93a803c71029cbd4ee9909309b6`: ambos pasaron y Swarm ejecutó esa imagen con Tickets `2/2` y PostgreSQL `1/1`. `CD_ENABLED` se eliminó después de la prueba.
 
+Para repetir la demostración de CI/CD desde un commit de documentación, primero verifica que las credenciales temporales del laboratorio estén vigentes en el fork y que `CD_ENABLED=true`. Con `develop` local por delante de ambos remotos, publica el mismo commit en `origin` y luego en `ci`. El segundo push activa Actions en el fork; comprueba el SHA en CI, CD, ECR y `eventpass-tickets_tickets` antes de concluir que el despliegue terminó. No se necesita publicar ninguna rama `docs/*`.
+
 ## Alcance y decisiones
 
 - En el flujo asíncrono, Lambda solicita la emisión solo después de que Eventos confirmó una reserva. La ruta de servicio exige `X-EventPass-Service-Key`.
