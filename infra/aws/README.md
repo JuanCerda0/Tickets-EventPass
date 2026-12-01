@@ -1,6 +1,6 @@
 # Órdenes pendientes en SQS
 
-El caso EventPass exige aceptar una orden como pendiente y emitir los tickets después de verificar el aforo. La cola no sustituye la base de Órdenes: el productor debe guardar la orden antes de enviar el mensaje. Tickets no publica mensajes; Lambda consumirá la cola y llamará a Eventos y Tickets cuando exista esa integración.
+El caso EventPass acepta una orden como pendiente y emite los tickets después de verificar el aforo. La cola no sustituye la base de Órdenes: el productor guarda la orden antes de enviar el mensaje. Tickets no publica mensajes; Lambda consume la cola y llama a Órdenes, Eventos y Tickets. Este recorrido se probó desde API Gateway con órdenes emitidas y rechazadas; los resultados aparecen más abajo.
 
 ## Colas de AWS Academy
 
@@ -19,7 +19,7 @@ El script es idempotente y usa solo `us-east-1`. Crea o reconcilia estas colas e
 
 El script consulta la cuenta activa y comprueba los ARN antes de asociar la cola de fallos. No guarda credenciales en archivos. El workflow `CD Tickets` lo ejecuta como etapa explícita de provisión cloud para IE5. Si una ejecución falla, se puede repetir sin borrar colas ni mensajes.
 
-## Contrato propuesto del mensaje
+## Contrato v1 del mensaje
 
 ```json
 {
@@ -32,13 +32,13 @@ El script consulta la cuenta activa y comprueba los ARN antes de asociar la cola
 }
 ```
 
-No se envía el JWT del comprador ni una clave de servicio a SQS. Lambda deberá usar `ordenId` para tolerar entregas repetidas, pedir primero la reserva idempotente a Eventos y solicitar la emisión a Tickets solo si hay aforo. Si falta cupo, debe registrar la orden como `RECHAZADA` y completar el mensaje; los errores transitorios podrán reintentarse y, tras agotar las recepciones, llegar a la cola de fallos. El mecanismo de actualización del estado de Órdenes todavía debe acordarse con su repositorio.
+No se envía el JWT del comprador ni una clave de servicio a SQS. Lambda usa `ordenId` para tolerar entregas repetidas, pide primero la reserva idempotente a Eventos y solicita la emisión a Tickets solo si hay aforo. Si falta cupo, registra la orden como `RECHAZADA` y completa el mensaje; los errores transitorios se reintentan y, tras agotar las recepciones, llegan a la cola de fallos. La actualización de estado se implementó en las rutas internas de Órdenes.
 
 ## Contrato de Tickets para Lambda
 
 `POST /api/v1/interno/emisiones` acepta el mismo JSON de emisión que la ruta actual de Tickets (`ordenId`, `usuarioId`, `eventoId`, `cantidad`). Exige el encabezado `X-EventPass-Service-Key` igual a `INTERNAL_SERVICE_KEY` configurada localmente; la clave debe tener al menos 32 caracteres. Si queda vacía, la ruta rechaza todas las solicitudes. Un primer pedido válido responde `201`; un reintento idéntico devuelve `200` con los mismos códigos; datos distintos para la misma orden responden `409`.
 
-Esta ruta no consulta el aforo: **Lambda debe reservarlo antes**. La ruta antigua `POST /api/v1/interno/tickets` conserva el JWT del comprador para que Órdenes no se rompa durante la transición. El secreto real se mantendrá en el `.env` del manager y en la configuración de Lambda, fuera de Git y SQS. La integración Lambda → Tickets aún no está desplegada.
+Esta ruta no consulta el aforo: **Lambda debe reservarlo antes**. La ruta antigua `POST /api/v1/interno/tickets` conserva el JWT del comprador para clientes anteriores, pero no participa en el flujo SQS. La clave compartida se mantiene en el `.env` del manager y en la configuración de Lambda, fuera de Git y SQS. La integración Lambda → Tickets está desplegada y se probó con órdenes reales.
 
 La provisión de las colas se verificó en la cuenta AWS Academy `058264497385`: cifrado SQS activo, redrive hacia la cola de fallos, y envío, recepción y borrado de un mensaje de prueba. Ambas colas quedaron sin mensajes visibles después de la prueba.
 
@@ -60,16 +60,16 @@ python infra/aws/deploy_lambda.py
 
 Para habilitarlo después de desplegar Órdenes, Eventos y Tickets, define `ORDENES_BASE_URL`, `EVENTOS_BASE_URL`, `TICKETS_BASE_URL` e `INTERNAL_SERVICE_KEY` en el entorno que ejecuta el script y usa `python infra/aws/deploy_lambda.py --enable`. La clave debe ser la misma que Tickets recibe por su `.env` y tener al menos 32 caracteres. No la publiques en Git ni en SQS. La función se conecta a la subred y grupo de seguridad de las EC2; deben existir reglas de ingreso desde ese grupo para los puertos HTTP de los tres servicios.
 
-### Contratos requeridos de los otros repositorios
+### Contratos implementados en los forks de Órdenes y Eventos
 
-- Órdenes debe guardar y confirmar en su base una orden `PENDIENTE` antes de publicar el mensaje. `GET /api/v1/interno/ordenes/{ordenId}` debe devolver `ordenId`, `usuarioId`, `eventoId`, `cantidad` y `estado`, con autenticación de servicio. Lambda compara esos datos con SQS antes de producir efectos.
-- Órdenes debe aceptar `PATCH /api/v1/interno/ordenes/{ordenId}/estado` con `{"estado":"EMITIDA"}` o `{"estado":"RECHAZADA","motivo":"AFORO_INSUFICIENTE"}`, de forma idempotente y autenticada; debe devolver el estado final. Las transiciones deben impedir que un reintento cambie una orden ya finalizada a otro estado.
-- La rama de integración de Eventos expone `POST /api/v1/interno/eventos/{eventoId}/reservas` con `ordenId` y `cantidad`, idempotente por orden. Lambda reconoce la falta de cupos por HTTP `409` y `code: AFORO_INSUFICIENTE` en el JSON. Un `409` con otro código se reintenta y puede terminar en la cola de fallos. Eventos conserva el alias anterior durante la transición.
+- Órdenes guarda y confirma en su base una orden `PENDIENTE` antes de publicar el mensaje. `GET /api/v1/interno/ordenes/{ordenId}` devuelve `ordenId`, `usuarioId`, `eventoId`, `cantidad` y `estado`, con autenticación de servicio. Lambda compara esos datos con SQS antes de producir efectos.
+- Órdenes acepta `PATCH /api/v1/interno/ordenes/{ordenId}/estado` con `{"estado":"EMITIDA"}` o `{"estado":"RECHAZADA","motivo":"AFORO_INSUFICIENTE"}`, de forma idempotente y autenticada. Una orden finalizada no puede cambiar al otro estado.
+- Eventos expone `POST /api/v1/interno/eventos/{eventoId}/reservas` con `ordenId` y `cantidad`, idempotente por orden. Lambda reconoce la falta de cupos por HTTP `409` y `code: AFORO_INSUFICIENTE` en el JSON. Un `409` con otro código se reintenta y puede terminar en la cola de fallos. Eventos conserva el alias anterior durante la transición.
 - Tickets responde a `POST /api/v1/interno/emisiones` con los códigos emitidos. Si falla la actualización final de Órdenes, un reintento vuelve a reservar y emitir con el mismo `ordenId`, sin duplicar la reserva ni los tickets.
 
-Mientras faltan los endpoints de Órdenes, el despliegue de los otros servicios y la clave compartida, el disparador permanece apagado. Una invocación con un mensaje válido sin esa configuración devuelve el identificador en `batchItemFailures`, para que SQS no lo confirme como procesado.
+La activación inicial se aplazó hasta desplegar los endpoints de Órdenes, Eventos y Tickets y configurar la clave compartida. Si esa configuración falta en otro entorno, la invocación devuelve el identificador en `batchItemFailures` para que SQS no confirme el mensaje como procesado.
 
-En AWS Academy `058264497385` se comprobó que la función quedó `Active` en la VPC del manager, con runtime Python 3.12, timeout de 20 s y mapping SQS `Disabled`. Una invocación directa con lote vacío respondió `200` y `{"batchItemFailures":[]}`. No se consumieron mensajes de la cola.
+En la primera fase de AWS Academy `058264497385` se comprobó que la función quedó `Active` en la VPC del manager, con runtime Python 3.12, timeout de 20 s y mapping SQS inicialmente `Disabled`. Una invocación directa con lote vacío respondió `200` y `{"batchItemFailures":[]}`. El mapping se habilitó después de integrar los cuatro servicios y procesó compras reales.
 
 ## Conexión privada Lambda → Tickets
 
@@ -82,7 +82,7 @@ python infra/aws/smoke_tickets.py
 
 El primer script sincroniza la clave con `/opt/eventpass/tickets/.env` del manager y con las variables de Lambda, configura `TICKETS_BASE_URL` con la IP privada actual del manager y permite TCP 8081 desde el mismo grupo de seguridad. Conserva las otras variables de Lambda y no habilita SQS. El segundo script espera `401` sin clave y `400` con clave y cuerpo inválido, por lo que no crea tickets. Después de actualizar la imagen de Tickets en Swarm, se puede invocar Lambda directamente con `{"smokeTickets":true}`: devuelve `{"ticketsReachable":true}` solo si alcanza la ruta autenticada y Tickets rechaza el cuerpo inválido.
 
-El 29-11-2026 el [CD manual del fork](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46248735157) publicó la imagen `f3c66c7` en ECR y actualizó Tickets en Swarm. El smoke del manager devolvió `401`/`400`; la invocación directa de Lambda devolvió HTTP `200` y `ticketsReachable: true`. La clave usada en el laboratorio es sencilla y queda únicamente en los entornos, no en el repositorio. El mapping SQS continúa deshabilitado hasta integrar Órdenes y Eventos.
+El 29-11-2026 el [CD manual del fork](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46248735157) publicó la imagen `f3c66c7` en ECR y actualizó Tickets en Swarm. El smoke del manager devolvió `401`/`400`; la invocación directa de Lambda devolvió HTTP `200` y `ticketsReachable: true`. La clave usada en el laboratorio es sencilla y queda únicamente en los entornos, no en el repositorio. En esa fase el mapping SQS seguía deshabilitado; su habilitación y las compras completas se documentan en las secciones siguientes.
 
 ## Conexión privada Lambda → Órdenes, Eventos y Tickets
 

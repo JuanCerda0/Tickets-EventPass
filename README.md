@@ -1,14 +1,14 @@
 # Microservicio Tickets EventPass
 
-Tickets administra los códigos de acceso emitidos para las compras de EventPass. Recibe una solicitud de emisión de Orders después de que Events confirma la reserva, permite que cada comprador consulte sus propios tickets y permite que STAFF valide cada código una sola vez.
+Tickets administra los códigos de acceso emitidos para las compras de EventPass. Lambda solicita la emisión después de que Eventos confirma la reserva, cada comprador puede consultar sus propios tickets y STAFF puede validar cada código una sola vez.
 
-Este repositorio contiene el microservicio Tickets, la provisión de SQS y el código de la Lambda que procesará las órdenes pendientes. Tickets se comunica por HTTP/REST y JSON, mantiene su propia base de datos PostgreSQL y no consulta las bases de datos de Users, Events u Orders. La activación del flujo con Órdenes, Eventos y API Gateway sigue pendiente.
+Este repositorio contiene el microservicio Tickets, la provisión de SQS y el código de la Lambda que procesa las órdenes pendientes. Tickets se comunica por HTTP/REST y JSON, mantiene su propia base de datos PostgreSQL y no consulta las bases de datos de Users, Eventos u Órdenes. El flujo con los cuatro microservicios y API Gateway se probó en AWS Academy; los comandos y resultados están en [infra/aws/README.md](infra/aws/README.md).
 
 ## Qué hace
 
-- Emite un ticket por cada unidad solicitada por Orders tras una reserva confirmada.
+- Emite un ticket por cada unidad solicitada por Lambda tras una reserva confirmada.
 - Genera códigos aleatorios con prefijo `EVP-` y restricción de unicidad en la base de datos.
-- Devuelve los tickets existentes si Orders repite una emisión con los mismos datos para una orden.
+- Devuelve los tickets existentes si Lambda repite una emisión con los mismos datos para una orden.
 - Permite que un comprador consulte sus propios tickets, usando el JWT emitido por Users.
 - Permite que STAFF valide un código y marca el ticket como `UTILIZADO`.
 - Impide que un ticket utilizado se valide correctamente otra vez.
@@ -38,16 +38,16 @@ Todas las rutas están bajo `http://localhost:8081` durante el desarrollo local.
 
 | Método | Ruta | Autenticación | Descripción |
 |---|---|---|---|
-| `POST` | `/api/v1/interno/tickets` | Bearer JWT de `COMPRADOR` | Emite tickets para una orden cuya reserva ya confirmó Events. Orders debe reenviar el JWT del comprador. |
+| `POST` | `/api/v1/interno/tickets` | Bearer JWT de `COMPRADOR` | Ruta heredada para emisión tras una reserva confirmada; no participa en el flujo SQS/Lambda. |
 | `POST` | `/api/v1/interno/emisiones` | `X-EventPass-Service-Key` | Permite a Lambda solicitar la emisión después de reservar aforo en Eventos. |
 | `GET` | `/api/v1/tickets/mis-tickets?usuarioId={usuarioId}` | Bearer JWT de `COMPRADOR` | Lista los tickets del usuario autenticado. El parámetro debe coincidir con `sub`. |
 | `POST` | `/api/v1/tickets/{codigo}/validaciones` | Bearer JWT de `STAFF` | Marca como utilizado un código emitido. No requiere cuerpo. |
 
-`POST /interno/tickets` permanece disponible temporalmente para Órdenes con las mismas reglas de autenticación y el mismo comportamiento que `/api/v1/interno/tickets`. Se retirará después de actualizar el cliente de Órdenes.
+`POST /interno/tickets` permanece como alias temporal de `/api/v1/interno/tickets` para clientes anteriores, con las mismas reglas de autenticación. El flujo desplegado usa `/api/v1/interno/emisiones` con clave de servicio; el alias podrá retirarse cuando ya no tenga consumidores.
 
 La ruta `/api/v1/interno/emisiones` no acepta el JWT del comprador como credencial de servicio. Configura `INTERNAL_SERVICE_KEY` con al menos 32 caracteres para habilitarla; si está vacía, responde `401`. Una clave incorrecta también responde `401`. No guardes la clave en el repositorio ni en los mensajes SQS. La emisión mantiene la idempotencia por `ordenId`: primera llamada `201`, reintento idéntico `200`. El contrato del mensaje y la provisión de colas están en [infra/aws/README.md](infra/aws/README.md).
 
-La Lambda de `infra/aws/lambda_ordenes` verifica la orden guardada, reserva aforo en Eventos, pide la emisión a Tickets y actualiza el estado de Órdenes. Su disparador SQS permanece deshabilitado hasta que los otros servicios implementen los contratos detallados en [infra/aws/README.md](infra/aws/README.md). El CI ejecuta sus pruebas independientes además de Maven y Docker.
+La Lambda de `infra/aws/lambda_ordenes` verifica la orden guardada, reserva aforo en Eventos, pide la emisión a Tickets y actualiza el estado de Órdenes. El disparador SQS está habilitado en el laboratorio y se probó con compras emitidas, rechazadas y mensajes repetidos; [infra/aws/README.md](infra/aws/README.md) registra la configuración y la evidencia. El CI ejecuta pruebas independientes de la Lambda además de Maven y Docker.
 
 La conexión privada Lambda → Tickets ya se probó en AWS: la función alcanza `/api/v1/interno/emisiones` con la clave de servicio configurada fuera de Git. La prueba envía un cuerpo inválido y no crea registros. La configuración reproducible y las pruebas están en [infra/aws/README.md](infra/aws/README.md).
 
@@ -160,28 +160,38 @@ La respuesta de código ya utilizado mantiene el formato específico definido en
 sequenceDiagram
     actor Comprador
     participant Users
-    participant Orders
-    participant Events
+    participant Gateway as API Gateway
+    participant Ordenes
+    participant SQS
+    participant Lambda
+    participant Eventos
     participant Tickets
     participant DB as PostgreSQL de Tickets
     Comprador->>Users: Inicia sesión
     Users-->>Comprador: JWT con sub y rol COMPRADOR
-    Comprador->>Orders: Solicita compra con su JWT
-    Orders->>Events: Solicita reservar aforo para la orden
-    Events-->>Orders: Reserva confirmada
-    Orders->>Tickets: POST /interno/tickets + JWT del comprador (ruta temporal)
-    Tickets->>Tickets: Valida JWT y usuarioId
+    Comprador->>Gateway: POST /api/v1/ordenes + JWT
+    Gateway->>Ordenes: Compra autenticada
+    Ordenes->>Ordenes: Guarda orden PENDIENTE y outbox
+    Ordenes-->>Comprador: 202 + orden PENDIENTE
+    Ordenes->>SQS: Publica ORDEN_PENDIENTE
+    SQS->>Lambda: Entrega mensaje
+    Lambda->>Ordenes: Verifica orden persistida
+    Lambda->>Eventos: Reserva aforo con clave de servicio
+    Eventos-->>Lambda: Reserva confirmada
+    Lambda->>Tickets: POST /api/v1/interno/emisiones + clave de servicio
+    Tickets->>Tickets: Bloquea ordenId y comprueba idempotencia
     Tickets->>DB: Guarda un ticket por unidad
     DB-->>Tickets: Tickets persistidos
-    Tickets-->>Orders: 201 + ordenId y códigos
-    Orders-->>Comprador: Orden emitida y tickets
-    Comprador->>Tickets: GET /api/v1/tickets/mis-tickets + JWT
+    Tickets-->>Lambda: 201 + ordenId y códigos
+    Lambda->>Ordenes: PATCH estado EMITIDA
+    Comprador->>Gateway: GET /api/v1/tickets/mis-tickets + JWT
+    Gateway->>Tickets: Consulta autenticada
     Tickets->>DB: Busca tickets del sub autenticado
     DB-->>Tickets: Tickets propios
     Tickets-->>Comprador: 200 + lista de tickets
 ```
 
-Orders coordina la compra de forma síncrona: primero obtiene la reserva de Events y luego solicita la emisión. Tickets no consulta directamente Events ni Orders; confía en que Orders respeta ese orden del contrato.
+Órdenes responde antes de la reserva. Lambda coordina la reserva y la emisión tras consumir SQS; Tickets no consulta directamente Eventos ni Órdenes. Si no hay aforo, Lambda marca la orden `RECHAZADA` sin pedir tickets. La ruta heredada con JWT queda fuera de este flujo.
 
 ### Validación de acceso
 
@@ -207,8 +217,8 @@ sequenceDiagram
 | Servicio | Datos que administra relacionados con este flujo |
 |---|---|
 | Users | Usuarios, credenciales, roles y emisión del JWT. |
-| Events | Eventos, aforo y reservas. |
-| Orders | Orden, comprador, evento, cantidad y coordinación de la compra. |
+| Eventos | Eventos, aforo y reservas. |
+| Órdenes | Orden, comprador, evento, cantidad y estado de la compra. |
 | Tickets | Código, orden asociada, comprador, evento y estado del ticket. |
 
 Cada servicio accede a su propia base de datos. Tickets persiste `usuarioId`, `eventoId` y `ordenId` como identificadores, no como relaciones JPA remotas.
