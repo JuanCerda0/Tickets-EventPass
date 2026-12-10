@@ -6,7 +6,12 @@ WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 RUN chmod +x mvnw
-RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 \
+    for attempt in 1 2 3; do \
+      ./mvnw -B -ntp dependency:go-offline && exit 0; \
+      sleep $((attempt * 10)); \
+    done; \
+    exit 1
 
 COPY src/main/ src/main/
 RUN --mount=type=cache,target=/root/.m2 \
