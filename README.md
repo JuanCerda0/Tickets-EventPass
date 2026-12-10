@@ -364,6 +364,8 @@ En la prueba multinodo, Tickets alcanzó `2/2` réplicas repartidas entre manage
 
 ### Integración continua
 
+Durante el build Docker, la preparación de dependencias reintenta hasta tres veces para tolerar fallas temporales de Maven Central. Si se agotan, el build falla y Actions conserva el error.
+
 `.github/workflows/ci.yml` se activa al publicar `develop`. En un runner Ubuntu 24.04 configura Java 21, ejecuta `./mvnw verify` con las pruebas independientes y construye la imagen Docker. Usa caché Maven, permisos de repositorio de solo lectura y revisiones fijas de las acciones oficiales.
 
 También puede iniciarse manualmente desde la pestaña Actions del fork, seleccionando `CI Tickets` y la rama `develop`.
