@@ -38,14 +38,6 @@ public class TicketService {
     }
 
     @Transactional
-    public ResultadoEmision emitir(EmitirTicketsRequest request, UsuarioAutenticado usuario) {
-        if (!Objects.equals(request.usuarioId(), usuario.id())) {
-            throw new UsuarioNoCoincideException();
-        }
-        return emitirValidado(request);
-    }
-
-    @Transactional
     public ResultadoEmision emitirDesdeServicio(EmitirTicketsRequest request) {
         return emitirValidado(request);
     }

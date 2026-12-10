@@ -38,12 +38,11 @@ Todas las rutas están bajo `http://localhost:8081` durante el desarrollo local.
 
 | Método | Ruta | Autenticación | Descripción |
 |---|---|---|---|
-| `POST` | `/api/v1/interno/tickets` | Bearer JWT de `COMPRADOR` | Ruta heredada para emisión tras una reserva confirmada; no participa en el flujo SQS/Lambda. |
 | `POST` | `/api/v1/interno/emisiones` | `X-EventPass-Service-Key` | Permite a Lambda solicitar la emisión después de reservar aforo en Eventos. |
 | `GET` | `/api/v1/tickets/mis-tickets?usuarioId={usuarioId}` | Bearer JWT de `COMPRADOR` | Lista los tickets del usuario autenticado. El parámetro debe coincidir con `sub`. |
 | `POST` | `/api/v1/tickets/{codigo}/validaciones` | Bearer JWT de `STAFF` | Marca como utilizado un código emitido. No requiere cuerpo. |
 
-`POST /interno/tickets` permanece como alias temporal de `/api/v1/interno/tickets` para clientes anteriores, con las mismas reglas de autenticación. El flujo desplegado usa `/api/v1/interno/emisiones` con clave de servicio; el alias podrá retirarse cuando ya no tenga consumidores.
+La emisión se realiza por `/api/v1/interno/emisiones` con credencial de servicio. Se retiraron las antiguas rutas de emisión autenticadas como comprador.
 
 La ruta `/api/v1/interno/emisiones` no acepta el JWT del comprador como credencial de servicio. Configura `INTERNAL_SERVICE_KEY` con al menos 32 caracteres para habilitarla; si está vacía, responde `401`. Una clave incorrecta también responde `401`. No guardes la clave en el repositorio ni en los mensajes SQS. La emisión mantiene la idempotencia por `ordenId`: primera llamada `201`, reintento idéntico `200`. El contrato del mensaje y la provisión de colas están en [infra/aws/README.md](infra/aws/README.md).
 
@@ -53,9 +52,9 @@ La conexión privada Lambda → Tickets ya se probó en AWS: la función alcanza
 
 ### Emitir tickets
 
-`POST /api/v1/interno/tickets`
+`POST /api/v1/interno/emisiones`
 
-Headers: `Authorization: Bearer <JWT del comprador>` y `Content-Type: application/json`.
+Encabezados requeridos `X-EventPass-Service-Key` y `Content-Type: application/json`.
 
 Solicitud:
 
@@ -80,7 +79,7 @@ Primera emisión: `201 Created`.
 }
 ```
 
-Cada identificador debe ser positivo y `cantidad` mayor que cero. El `usuarioId` debe coincidir con el `sub` del JWT. Si se repite la solicitud después de una emisión completada y coinciden `ordenId`, `usuarioId`, `eventoId` y `cantidad`, Tickets responde `200 OK` con los mismos códigos. Si una orden existente recibe datos distintos, responde `409 Conflict`.
+Cada identificador debe ser positivo y `cantidad` mayor que cero. Si se repite la solicitud después de una emisión completada y coinciden `ordenId`, `usuarioId`, `eventoId` y `cantidad`, Tickets responde `200 OK` con los mismos códigos. Si una orden existente recibe datos distintos, responde `409 Conflict`.
 
 ### Consultar tickets del comprador
 
@@ -191,7 +190,7 @@ sequenceDiagram
     Tickets-->>Comprador: 200 + lista de tickets
 ```
 
-Órdenes responde antes de la reserva. Lambda coordina la reserva y la emisión tras consumir SQS; Tickets no consulta directamente Eventos ni Órdenes. Si no hay aforo, Lambda marca la orden `RECHAZADA` sin pedir tickets. La ruta heredada con JWT queda fuera de este flujo.
+Órdenes responde antes de la reserva. Lambda coordina la reserva y la emisión tras consumir SQS. Tickets recibe la solicitud después de reservar. Si no hay aforo, Lambda marca la orden `RECHAZADA` sin pedir tickets.
 
 ### Validación de acceso
 
@@ -285,7 +284,7 @@ La API queda disponible en `http://localhost:8081` (o en el puerto configurado e
 
 1. Inicia Users y Tickets.
 2. Inicia sesión en Users con una cuenta `COMPRADOR` mediante `POST http://localhost:8080/api/v1/auth/login` y conserva el `token` y `usuario.id` de la respuesta.
-3. Envía `POST http://localhost:8081/api/v1/interno/tickets` con ese JWT como Bearer y con `usuarioId` igual a `usuario.id`. Usa un `ordenId` nuevo y una cantidad positiva.
+3. Para simular localmente la llamada de Lambda, configura `INTERNAL_SERVICE_KEY` y envía `POST http://localhost:8081/api/v1/interno/emisiones` con `X-EventPass-Service-Key`. Usa un `ordenId` nuevo, el `usuario.id` del comprador y una cantidad positiva.
 4. Repite la solicitud con los mismos valores; espera `200` y los mismos tickets. Cambia la cantidad para esa orden y espera `409`.
 5. Consulta `GET http://localhost:8081/api/v1/tickets/mis-tickets?usuarioId={usuario.id}`. Prueba otro ID y confirma `403`.
 6. Inicia sesión con una cuenta `STAFF` y valida un código mediante `POST http://localhost:8081/api/v1/tickets/{codigo}/validaciones`. Repite la llamada y confirma `409`.
@@ -293,7 +292,7 @@ La API queda disponible en `http://localhost:8081` (o en el puerto configurado e
 
 ### Pruebas automatizadas independientes
 
-Desde la raíz del repositorio, ejecuta `.\mvnw.cmd test`. La prueba inicia Tickets con una base H2 en memoria y genera JWT exclusivamente de prueba. Comprueba emisión, reintento idempotente por la ruta temporal, consulta, validación por STAFF y acceso sin token. No requiere levantar PostgreSQL, Users, Órdenes ni Eventos. Para verificar PostgreSQL real y el flujo entre servicios, usa el Compose y Postman descritos arriba.
+Desde la raíz del repositorio, ejecuta `.\mvnw.cmd test`. La prueba inicia Tickets con una base H2 en memoria y genera JWT exclusivamente de prueba. Comprueba emisión por credencial interna, reintento idempotente, consulta, validación por STAFF y rechazo de la emisión con JWT de comprador. Para verificar PostgreSQL real y el flujo entre servicios, usa Compose y Postman.
 
 ### Ejecutar Tickets y PostgreSQL en contenedores
 
@@ -390,7 +389,6 @@ Para repetir la demostración de CI/CD desde un commit de documentación, primer
 ## Alcance y decisiones
 
 - En el flujo asíncrono, Lambda solicita la emisión solo después de que Eventos confirmó una reserva. La ruta de servicio exige `X-EventPass-Service-Key`.
-- La ruta heredada con JWT de `COMPRADOR` sigue disponible mientras se integran los otros repositorios; un comprador con ese JWT puede invocarla directamente. Se retirará tras verificar el flujo nuevo.
 - Los reintentos posteriores a una emisión completada son idempotentes. Las emisiones de una misma orden se serializan con un advisory lock transaccional de PostgreSQL sobre `ordenId`, compartido por ambas réplicas; tras la primera transacción, las demás leen los tickets existentes. La restricción única `(orden_id, numero_en_orden)` sigue como defensa de la base. Las pruebas H2 desactivan ese lock específico de PostgreSQL; `infra/aws/smoke_concurrent_emission.py` comprueba el comportamiento real en Swarm.
 - El 30-11-2026 la prueba en Swarm con ocho emisiones simultáneas de una orden terminó con un `201`, siete `200` y los mismos dos tickets en todas las respuestas. El [CI](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46518354472) y [CD](https://github.com/git-john-droid/Tickets-EventPass/actions/runs/46518354473) del código desplegado pasaron.
 - No hay flujo de reembolso o cancelación en el contrato actual. Tickets no libera aforo y no borra tickets; esa coordinación correspondería a Orders y Events si el alcance cambiara.
