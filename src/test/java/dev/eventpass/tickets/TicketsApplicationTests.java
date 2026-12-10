@@ -49,8 +49,8 @@ class TicketsApplicationTests {
             {"ordenId":901,"usuarioId":12,"eventoId":45,"cantidad":1}
             """;
 
-        String respuestaEmision = mockMvc.perform(post("/api/v1/interno/tickets")
-                .header("Authorization", "Bearer " + comprador)
+        String respuestaEmision = mockMvc.perform(post("/api/v1/interno/emisiones")
+                .header("X-EventPass-Service-Key", "eventpass-service-test-key-32-chars")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(solicitud))
             .andExpect(status().isCreated())
@@ -58,8 +58,8 @@ class TicketsApplicationTests {
         String codigo = objectMapper.readTree(respuestaEmision)
             .path("tickets").path(0).path("codigo").asString();
 
-        String respuestaReintento = mockMvc.perform(post("/interno/tickets")
-                .header("Authorization", "Bearer " + comprador)
+        String respuestaReintento = mockMvc.perform(post("/api/v1/interno/emisiones")
+                .header("X-EventPass-Service-Key", "eventpass-service-test-key-32-chars")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(solicitud))
             .andExpect(status().isOk())
@@ -120,11 +120,13 @@ class TicketsApplicationTests {
             .andReturn().getResponse().getContentAsString();
         assertEquals(primeraRespuesta, reintento);
 
-        mockMvc.perform(post("/api/v1/interno/tickets")
-                .header("X-EventPass-Service-Key", "eventpass-service-test-key-32-chars")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(solicitud))
-            .andExpect(status().isUnauthorized());
+        for (String ruta : new String[]{"/api/v1/interno/tickets", "/interno/tickets"}) {
+            mockMvc.perform(post(ruta)
+                    .header("Authorization", "Bearer " + token(12, "COMPRADOR"))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(solicitud))
+                .andExpect(status().isForbidden());
+        }
     }
 
     private String token(long usuarioId, String rol) {

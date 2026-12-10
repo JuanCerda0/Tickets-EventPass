@@ -43,8 +43,6 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers(HttpMethod.POST, "/api/v1/interno/emisiones").hasRole("SERVICIO")
-                .requestMatchers(HttpMethod.POST, "/api/v1/interno/tickets", "/interno/tickets")
-                    .hasRole("COMPRADOR")
                 .requestMatchers(HttpMethod.GET, "/api/v1/tickets/mis-tickets").hasRole("COMPRADOR")
                 .requestMatchers(HttpMethod.POST, "/api/v1/tickets/*/validaciones").hasRole("STAFF")
                 .anyRequest().denyAll()

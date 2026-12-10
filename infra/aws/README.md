@@ -38,7 +38,7 @@ No se envía el JWT del comprador ni una clave de servicio a SQS. Lambda usa `or
 
 `POST /api/v1/interno/emisiones` acepta el mismo JSON de emisión que la ruta actual de Tickets (`ordenId`, `usuarioId`, `eventoId`, `cantidad`). Exige el encabezado `X-EventPass-Service-Key` igual a `INTERNAL_SERVICE_KEY` configurada localmente; la clave debe tener al menos 32 caracteres. Si queda vacía, la ruta rechaza todas las solicitudes. Un primer pedido válido responde `201`; un reintento idéntico devuelve `200` con los mismos códigos; datos distintos para la misma orden responden `409`.
 
-Esta ruta no consulta el aforo: **Lambda debe reservarlo antes**. La ruta antigua `POST /api/v1/interno/tickets` conserva el JWT del comprador para clientes anteriores, pero no participa en el flujo SQS. La clave compartida se mantiene en el `.env` del manager y en la configuración de Lambda, fuera de Git y SQS. La integración Lambda → Tickets está desplegada y se probó con órdenes reales.
+**Lambda reserva el aforo antes de llamar a Tickets**. La revisión EFT retira la ruta antigua de emisión con JWT de comprador. La clave compartida se mantiene en el `.env` del manager y en la configuración de Lambda, fuera de Git y SQS.
 
 La provisión de las colas se verificó en la cuenta AWS Academy `058264497385`: cifrado SQS activo, redrive hacia la cola de fallos, y envío, recepción y borrado de un mensaje de prueba. Ambas colas quedaron sin mensajes visibles después de la prueba.
 
